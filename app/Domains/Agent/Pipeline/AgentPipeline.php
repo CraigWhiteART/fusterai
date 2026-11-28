@@ -556,7 +556,13 @@ class AgentPipeline
                     foreach ($options !== [] ? $checkable : [] as $i => $option) {
                         $numbered[$i + 1] = $option;
                     }
-                    $llm = $this->llmValidate($input, $instructions, $playbook, $untrusted, $ledger, $session, $state, $numbered, $meter, $trace);
+                    // The model sometimes answers in a shape that cannot be
+                    // decoded; that is transient, so ask once more.
+                    try {
+                        $llm = $this->llmValidate($input, $instructions, $playbook, $untrusted, $ledger, $session, $state, $numbered, $meter, $trace);
+                    } catch (Throwable) {
+                        $llm = $this->llmValidate($input, $instructions, $playbook, $untrusted, $ledger, $session, $state, $numbered, $meter, $trace);
+                    }
                     $state['validator']['llm'] = $llm;
                 } catch (Throwable $e) {
                     Log::warning('Agent validator failed', ['workspace_id' => $input->workspaceId, 'error' => $e->getMessage()]);
