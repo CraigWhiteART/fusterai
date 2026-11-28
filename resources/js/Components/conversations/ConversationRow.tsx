@@ -12,7 +12,7 @@ const priorityBar: Record<string, string> = {
     high: 'bg-warning',
 };
 
-const chip = 'inline-flex items-center gap-0.5 shrink-0 text-[11px] leading-4 font-medium px-1.5 rounded-[4px] whitespace-nowrap';
+const chip = 'inline-flex items-center gap-0.5 min-w-0 text-[11px] leading-4 font-medium px-1.5 rounded-[4px] whitespace-nowrap';
 
 /**
  * One inbox row, laid out like Gmail's list: checkbox, then sender / subject /
@@ -66,10 +66,7 @@ export default function ConversationRow({
             <div className="pt-px" onClick={onCheck}>
                 <Checkbox
                     checked={isChecked}
-                    className={cn(
-                        'h-3.5 w-3.5 transition-opacity',
-                        isChecked ? 'opacity-100' : 'opacity-40 group-hover:opacity-100',
-                    )}
+                    className={cn('h-3.5 w-3.5 transition-opacity', isChecked ? 'opacity-100' : 'opacity-40 group-hover:opacity-100')}
                     aria-label="Select conversation"
                 />
             </div>
@@ -104,73 +101,71 @@ export default function ConversationRow({
                 </div>
 
                 {/* Subject */}
-                <p
-                    className={cn(
-                        'truncate text-[13px] leading-5',
-                        unread ? 'font-bold text-foreground' : 'text-foreground/85',
-                    )}
-                >
+                <p className={cn('truncate text-[13px] leading-5', unread ? 'font-bold text-foreground' : 'text-foreground/85')}>
                     {conversation.subject || '(no subject)'}
                 </p>
 
                 {/* Snippet + labels + star */}
                 <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="flex-1 min-w-0 truncate text-[12.5px] leading-5 text-muted-foreground">
+                    <span className="flex-1 min-w-[45%] truncate text-[12.5px] leading-5 text-muted-foreground">
                         {conversation.preview ?? ''}
                     </span>
 
-                    {isSnoozed && (
-                        <span className={cn(chip, 'text-warning bg-warning/12')}>
-                            <ClockIcon className="h-2.5 w-2.5" />
-                            Snoozed
-                        </span>
-                    )}
-                    {marker?.state === 'needs_you' && (
-                        <span
-                            className={cn(chip, 'text-warning bg-warning/12')}
-                            title={marker.label ? capitalise(marker.label) : 'The AI agent handed this to a person'}
-                        >
-                            <HandIcon className="h-2.5 w-2.5" />
-                            Needs you
-                        </span>
-                    )}
-                    {marker?.state === 'draft_ready' && (
-                        <span
-                            className={cn(chip, 'text-info bg-info/12')}
-                            title="The AI agent has written a reply for you to check and send"
-                        >
-                            <SparklesIcon className="h-2.5 w-2.5" />
-                            Draft ready
-                        </span>
-                    )}
-                    {(conversation.related_open_count ?? 0) > 0 && (
-                        <span
-                            className={cn(chip, 'text-muted-foreground bg-muted')}
-                            title={`This customer has ${conversation.related_open_count} other open conversation${
-                                conversation.related_open_count === 1 ? '' : 's'
-                            }`}
-                        >
-                            +{conversation.related_open_count}
-                        </span>
-                    )}
-                    {categoryLabel && (
-                        <span
-                            className={cn(chip, 'max-w-[7.5rem] truncate block text-muted-foreground bg-muted')}
-                            title={`${categoryLabel} (category chosen by the AI agent)`}
-                        >
-                            {categoryLabel}
-                        </span>
-                    )}
-                    {tags.slice(0, 1).map((tag) => (
-                        <span
-                            key={tag.id}
-                            className={cn(chip, 'max-w-[6rem] truncate block')}
-                            style={{ backgroundColor: tag.color + '26', color: tag.color }}
-                            title={tag.name}
-                        >
-                            {tag.name}
-                        </span>
-                    ))}
+                    {/* Labels give way to the snippet: they shrink and clip, as in Gmail. */}
+                    <span className="flex items-center gap-1 min-w-0 shrink overflow-hidden">
+                        {isSnoozed && (
+                            <span className={cn(chip, 'text-warning bg-warning/12')}>
+                                <ClockIcon className="h-2.5 w-2.5" />
+                                Snoozed
+                            </span>
+                        )}
+                        {marker?.state === 'needs_you' && (
+                            <span
+                                className={cn(chip, 'text-warning bg-warning/12')}
+                                title={marker.label ? capitalise(marker.label) : 'The AI agent handed this to a person'}
+                            >
+                                <HandIcon className="h-2.5 w-2.5" />
+                                Needs you
+                            </span>
+                        )}
+                        {marker?.state === 'draft_ready' && (
+                            <span
+                                className={cn(chip, 'text-info bg-info/12')}
+                                title="The AI agent has written a reply for you to check and send"
+                            >
+                                <SparklesIcon className="h-2.5 w-2.5" />
+                                Draft ready
+                            </span>
+                        )}
+                        {(conversation.related_open_count ?? 0) > 0 && (
+                            <span
+                                className={cn(chip, 'text-muted-foreground bg-muted')}
+                                title={`This customer has ${conversation.related_open_count} other open conversation${
+                                    conversation.related_open_count === 1 ? '' : 's'
+                                }`}
+                            >
+                                +{conversation.related_open_count}
+                            </span>
+                        )}
+                        {categoryLabel && (
+                            <span
+                                className={cn(chip, 'max-w-[7.5rem] truncate block text-muted-foreground bg-muted')}
+                                title={`${categoryLabel} (category chosen by the AI agent)`}
+                            >
+                                {categoryLabel}
+                            </span>
+                        )}
+                        {tags.slice(0, 1).map((tag) => (
+                            <span
+                                key={tag.id}
+                                className={cn(chip, 'max-w-[6rem] truncate block')}
+                                style={{ backgroundColor: tag.color + '26', color: tag.color }}
+                                title={tag.name}
+                            >
+                                {tag.name}
+                            </span>
+                        ))}
+                    </span>
 
                     <button
                         type="button"
