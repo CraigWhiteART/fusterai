@@ -9,6 +9,7 @@ use App\Domains\Conversation\Models\CustomView;
 use App\Domains\Conversation\Models\Folder;
 use App\Domains\Conversation\Models\Tag;
 use App\Domains\Conversation\Support\ConversationDetailPresenter;
+use App\Domains\Conversation\Support\InboxPreviews;
 use App\Domains\Conversation\Support\RelatedConversations;
 use App\Domains\Mailbox\Models\Mailbox;
 use App\Enums\ConversationPriority;
@@ -176,8 +177,10 @@ class ConversationController extends Controller
         $agentMarkers = InboxMarkers::for($conversations->getCollection());
         // "+2 open": the customer's other open conversations, one query for the page.
         $relatedOpen = $this->related->openCounts($conversations->getCollection(), RelatedConversations::visibleMailboxIds($user));
+        // The grey snippet line under the subject, as in Gmail.
+        $previews = InboxPreviews::for($conversations->getCollection());
 
-        $conversations->getCollection()->transform(function (Conversation $conv) use ($readMap, $agentMarkers, $relatedOpen) {
+        $conversations->getCollection()->transform(function (Conversation $conv) use ($readMap, $agentMarkers, $relatedOpen, $previews) {
             $lastRead = $readMap->get($conv->id);
             // Imported history is never "new" mail, even though nobody opened it here.
             $conv->is_unread = ! $conv->imported && ($lastRead === null
@@ -185,6 +188,7 @@ class ConversationController extends Controller
                 : ($conv->last_reply_at !== null && $conv->last_reply_at->gt($lastRead)));
             $conv->setAttribute('agent_marker', $agentMarkers[$conv->id] ?? null);
             $conv->setAttribute('related_open_count', $relatedOpen[$conv->id] ?? 0);
+            $conv->setAttribute('preview', $previews[$conv->id] ?? null);
 
             return $conv;
         });

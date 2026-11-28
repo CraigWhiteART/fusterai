@@ -21,7 +21,7 @@ function Attachments({ thread, compact }: { thread: DetailThread; compact?: bool
     const downloads = (thread.attachments ?? []).filter((a) => !a.inline);
     if (downloads.length === 0) return null;
     return (
-        <div className={cn('flex flex-wrap gap-1.5', compact ? 'mt-1.5' : 'px-4 pb-3 pt-0.5')}>
+        <div className={cn('flex flex-wrap gap-1.5', compact ? 'mt-1.5' : 'pl-[52px] pb-2 pt-1')}>
             {downloads.map((a) => (
                 <a
                     key={a.id}
@@ -59,8 +59,8 @@ function EmailBody({ html }: { html: string }) {
     }, [html]);
 
     return (
-        <div className="px-5 pb-4">
-            <div className="prose prose-sm max-w-none leading-relaxed text-foreground/80" dangerouslySetInnerHTML={{ __html: visible }} />
+        <div className="pl-[52px] pr-1 pb-2">
+            <div className="prose prose-sm max-w-none leading-relaxed text-foreground/90" dangerouslySetInnerHTML={{ __html: visible }} />
             {quoted !== null && (
                 <>
                     <button
@@ -68,10 +68,9 @@ function EmailBody({ html }: { html: string }) {
                         onClick={() => setShowQuoted((v) => !v)}
                         title={showQuoted ? 'Hide quoted text' : 'Show quoted text'}
                         aria-expanded={showQuoted}
-                        className="mt-2 inline-flex items-center gap-1 rounded-md border border-border bg-muted/50 px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                        className="mt-2 inline-flex items-center rounded-full bg-muted px-1.5 h-3.5 text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground transition-colors"
                     >
-                        <MoreHorizontalIcon className="h-3 w-3" />
-                        {showQuoted ? 'Hide quoted text' : 'Show quoted text'}
+                        <MoreHorizontalIcon className="h-3.5 w-3.5" />
                     </button>
                     {showQuoted && (
                         <div
@@ -92,10 +91,31 @@ interface ThreadItemProps {
     onCancelSchedule?: (threadId: number) => void;
     /** Extra header badge (e.g. the QA badge on a reviewed reply, admins only). */
     badge?: ReactNode;
+    /** Email only: show just the sender, date and a one-line snippet, as Gmail does for older messages. */
+    collapsed?: boolean;
+    /** Email only: expand or collapse the message (clicking its header). */
+    onToggle?: () => void;
+}
+
+/** The start of a message as one line of plain text, for a collapsed message. */
+function snippetOf(html: string): string {
+    if (typeof DOMParser === 'undefined') return '';
+    const doc = new DOMParser().parseFromString(splitQuotedHtml(html).visible, 'text/html');
+    doc.querySelectorAll('style, script, head').forEach((el) => el.remove());
+    return (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
+}
+
+/** "Fri 27 Nov, 2:18 pm (2d ago)", or just the time and age for today. */
+function formatDate(iso: string): string {
+    const date = new Date(iso);
+    const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const age = `(${relativeTime(iso)} ago)`;
+    if (date.toDateString() === new Date().toDateString()) return `${time} ${age}`;
+    return `${date.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${time} ${age}`;
 }
 
 /** One email-style thread: header, scheduled banner, body, attachments, module actions. */
-export function EmailThreadItem({ thread, conversation, commerceAssist, onCancelSchedule, badge }: ThreadItemProps) {
+export function EmailThreadItem({ thread, conversation, commerceAssist, onCancelSchedule, badge, collapsed, onToggle }: ThreadItemProps) {
     const isNote = thread.type === 'note';
     // AI auto-replies have their own pending banner (countdown, Cancel, Edit instead).
     const isAutoPending = isPendingAutoSend(thread);
@@ -104,72 +124,106 @@ export function EmailThreadItem({ thread, conversation, commerceAssist, onCancel
     const rootRef = useRef<HTMLDivElement>(null);
     useImageFallback(rootRef);
 
+    const snippet = useMemo(() => (collapsed ? snippetOf(thread.body) : ''), [collapsed, thread.body]);
+
     if (thread.type === 'activity') return <ActivityItem thread={thread} />;
 
-    return (
-        <div
-            ref={rootRef}
-            className={cn(
-                'rounded-2xl text-sm overflow-hidden',
-                isNote
-                    ? 'border border-amber-200/60 bg-amber-50/60 dark:border-amber-800/30 dark:bg-amber-950/20'
-                    : isFromCustomer
-                      ? 'border border-border/70 bg-card shadow-sm'
-                      : 'border-l-[3px] border border-primary/20 border-l-primary/50 bg-primary/[0.025] shadow-sm',
-            )}
+    const avatar = (
+        <Avatar className="size-10 shrink-0">
+            <AvatarImage src={author?.avatar ?? undefined} alt={name} />
+            <AvatarFallback
+                className={cn('text-sm font-semibold', isFromCustomer ? 'bg-muted text-foreground/70' : 'bg-primary/15 text-primary')}
+            >
+                {getInitials(name)}
+            </AvatarFallback>
+        </Avatar>
+    );
+
+    const date = (
+        <span
+            className="text-xs text-muted-foreground tabular-nums whitespace-nowrap"
+            title={new Date(thread.created_at).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' })}
         >
-            <div className="flex items-center justify-between px-5 pt-4 pb-3">
-                <div className="flex items-center gap-3 min-w-0">
-                    <Avatar className="size-8 shrink-0">
-                        <AvatarImage src={author?.avatar ?? undefined} alt={name} />
-                        <AvatarFallback
-                            className={cn(
-                                'text-xs font-bold',
-                                isFromCustomer ? 'bg-muted text-foreground/70' : 'bg-primary/15 text-primary',
-                            )}
-                        >
-                            {getInitials(name)}
-                        </AvatarFallback>
-                    </Avatar>
-                    <div className="min-w-0">
-                        <span className="font-semibold text-[13px] text-foreground">{name}</span>
-                        {/* A real space, not just margin: otherwise the text reads "Huberckhuber…" as one word. */}
-                        {isFromCustomer && thread.customer?.email && (
-                            <>
-                                {' '}
-                                <span className="ml-1 text-[11px] text-muted-foreground/70">{thread.customer.email}</span>
-                            </>
-                        )}
+            {formatDate(thread.created_at)}
+        </span>
+    );
+
+    if (collapsed) {
+        return (
+            <button
+                type="button"
+                onClick={onToggle}
+                className={cn(
+                    'w-full flex items-center gap-3 py-3 text-left transition-colors',
+                    isNote ? 'my-1 px-3 rounded-lg bg-amber-50/70 hover:bg-amber-50' : 'hover:bg-muted/40',
+                )}
+            >
+                {avatar}
+                <div className="flex-1 min-w-0">
+                    <div className="flex items-baseline gap-2">
+                        <span className="flex-1 min-w-0 truncate text-sm font-semibold text-foreground">
+                            {name}
+                            {isNote && <span className="ml-2 text-[10px] font-semibold uppercase tracking-wide text-amber-700">Note</span>}
+                        </span>
+                        {date}
                     </div>
+                    <p className="truncate text-[13px] text-muted-foreground">{snippet}</p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0 ml-2">
-                    {isNote && (
-                        <span className="text-[10px] bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400 px-1.5 py-0.5 rounded-full font-semibold tracking-wide uppercase">
-                            Note
-                        </span>
-                    )}
-                    {badge}
-                    {thread.origin === 'ai' && <AiSentBadge thread={thread} />}
-                    {!isFromCustomer && !isNote && thread.origin !== 'ai' && (
-                        <span className="text-[10px] bg-primary/8 text-primary px-1.5 py-0.5 rounded-full font-semibold tracking-wide uppercase">
-                            {thread.origin === 'gmail' ? 'Reply via Gmail' : 'Reply'}
-                        </span>
-                    )}
-                    {!isFromCustomer && !isNote && thread.opened_at && (
-                        <span className="text-[10px] bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400 px-1.5 py-0.5 rounded-full font-semibold tracking-wide uppercase">
-                            Opened
-                        </span>
-                    )}
-                    <span className="text-[11px] text-muted-foreground/55 tabular-nums">
-                        {new Date(thread.created_at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}
-                    </span>
+            </button>
+        );
+    }
+
+    return (
+        <div ref={rootRef} className={cn('text-sm py-3', isNote && 'my-2 px-3 rounded-lg border border-amber-200/70 bg-amber-50/70')}>
+            <div className={cn('flex items-start gap-3 pb-2', onToggle && 'cursor-pointer')} onClick={onToggle}>
+                {avatar}
+                <div className="flex-1 min-w-0 pt-0.5">
+                    <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 truncate">
+                            <span className="font-semibold text-sm text-foreground">{name}</span>
+                            {/* A real space, not just margin: otherwise the text reads "Huberckhuber..." as one word. */}
+                            {isFromCustomer && thread.customer?.email && (
+                                <>
+                                    {' '}
+                                    <span className="text-xs text-muted-foreground">&lt;{thread.customer.email}&gt;</span>
+                                </>
+                            )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                            {isNote && (
+                                <span className="text-[10px] bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full font-semibold tracking-wide uppercase">
+                                    Note
+                                </span>
+                            )}
+                            {badge}
+                            {thread.origin === 'ai' && <AiSentBadge thread={thread} />}
+                            {!isFromCustomer && !isNote && thread.origin !== 'ai' && (
+                                <span className="text-[10px] bg-primary/8 text-primary px-1.5 py-0.5 rounded-full font-semibold tracking-wide uppercase">
+                                    {thread.origin === 'gmail' ? 'Reply via Gmail' : 'Reply'}
+                                </span>
+                            )}
+                            {!isFromCustomer && !isNote && thread.opened_at && (
+                                <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full font-semibold tracking-wide uppercase">
+                                    Opened
+                                </span>
+                            )}
+                            {date}
+                        </div>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                        {isNote
+                            ? 'internal note'
+                            : isFromCustomer
+                              ? 'to us'
+                              : `to ${conversation.customer?.name ?? 'customer'}`}
+                    </p>
                 </div>
             </div>
 
             {isAutoPending && <AutoSendPending thread={thread} conversationId={conversation.id} />}
 
             {isScheduled && (
-                <div className="mx-4 mb-3 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200/60 dark:bg-amber-950/30 dark:border-amber-800/40 flex items-center justify-between gap-2">
+                <div className="ml-[52px] mb-3 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200/60 dark:bg-amber-950/30 dark:border-amber-800/40 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 text-xs font-medium">
                         <ClockIcon className="h-3.5 w-3.5 shrink-0" />
                         Scheduled for {new Date(thread.send_at!).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
@@ -188,7 +242,7 @@ export function EmailThreadItem({ thread, conversation, commerceAssist, onCancel
 
             {isNote ? (
                 <div
-                    className="px-5 pb-4 prose prose-sm max-w-none leading-relaxed text-foreground/80"
+                    className="pl-[52px] pb-1 prose prose-sm max-w-none leading-relaxed text-foreground/90"
                     dangerouslySetInnerHTML={{ __html: sanitizeHtml(thread.body) }}
                 />
             ) : (
@@ -199,7 +253,7 @@ export function EmailThreadItem({ thread, conversation, commerceAssist, onCancel
 
             {thread.origin === 'ai' && <AutoSendWrong thread={thread} />}
 
-            <div className="px-4 pb-2 empty:hidden">
+            <div className="pl-[52px] pb-1 empty:hidden">
                 <SlotRenderer name="conversation.thread.actions" props={{ thread, conversation, commerceAssist }} />
             </div>
         </div>

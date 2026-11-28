@@ -150,6 +150,8 @@ export interface Conversation {
     agent_marker?: { state: 'draft_ready' | 'needs_you'; label: string | null } | null;
     /** Inbox list only: how many other open conversations the same customer has. */
     related_open_count?: number;
+    /** Inbox list only: the start of the latest message, for the grey snippet line. */
+    preview?: string | null;
     created_at: string;
 
     // Relations

@@ -201,7 +201,7 @@ export default function ConversationsIndex({
                         className={cn(
                             'shrink-0 flex flex-col border-r border-border bg-background overflow-hidden',
                             // Mobile: full width, hide when viewing detail
-                            'w-full md:w-[20rem] xl:w-[21rem]',
+                            'w-full md:w-[22rem] xl:w-[25rem]',
                             mobileShowDetail ? 'hidden md:flex' : 'flex',
                         )}
                     >

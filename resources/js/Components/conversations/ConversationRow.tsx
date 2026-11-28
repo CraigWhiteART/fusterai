@@ -10,10 +10,15 @@ import type { Conversation } from '@/types';
 const priorityBar: Record<string, string> = {
     urgent: 'bg-destructive',
     high: 'bg-warning',
-    normal: 'bg-transparent',
-    low: 'bg-transparent',
 };
 
+const chip = 'inline-flex items-center gap-0.5 shrink-0 text-[11px] leading-4 font-medium px-1.5 rounded-[4px] whitespace-nowrap';
+
+/**
+ * One inbox row, laid out like Gmail's list: checkbox, then sender / subject /
+ * grey snippet on three lines, with the date top right and the star bottom
+ * right. Unread rows are bold; read rows are plain.
+ */
 export default function ConversationRow({
     conversation,
     isSelected,
@@ -34,174 +39,156 @@ export default function ConversationRow({
 }) {
     const isSnoozed = conversation.snoozed_until && new Date(conversation.snoozed_until) > new Date();
     const marker = conversation.agent_marker ?? null;
+    const unread = !!conversation.is_unread && !isSelected;
     // Tags the old auto-tagger added are recorded in ai_tags: the category replaces
     // them here. Tags a person or an automation rule added are still shown.
     const machineTags = new Set((conversation.ai_tags ?? []).map((name) => name.trim().toLowerCase()));
     const tags = (conversation.tags ?? []).filter((tag) => !machineTags.has(tag.name.toLowerCase()));
+    const bar = priorityBar[conversation.priority];
 
     return (
         <div
+            role="button"
+            tabIndex={-1}
+            onClick={onClick}
             className={cn(
-                'group w-full text-left flex items-stretch transition-colors',
-                isSelected ? 'bg-primary/[0.07]' : 'hover:bg-muted/40',
+                'group relative flex items-start gap-3 pl-3 pr-3 py-2.5 cursor-pointer transition-[background-color,box-shadow]',
+                isSelected
+                    ? 'bg-primary/[0.12] dark:bg-primary/[0.18]'
+                    : isChecked
+                      ? 'bg-primary/[0.06]'
+                      : 'hover:z-10 hover:shadow-[0_1px_3px_rgba(0,0,0,0.25),0_1px_2px_rgba(0,0,0,0.15)] dark:hover:bg-muted/30',
             )}
         >
-            {/* Priority accent bar */}
-            <div
-                className={cn(
-                    'w-[3px] shrink-0 transition-colors',
-                    isSelected ? 'bg-primary' : (priorityBar[conversation.priority] ?? 'bg-transparent'),
-                )}
-            />
+            {/* Priority marker (urgent / high) */}
+            {bar && <span className={cn('absolute left-0 top-0 bottom-0 w-[3px]', bar)} aria-hidden />}
 
-            {/* Checkbox — visible on hover or when checked */}
-            <div className="flex items-center pl-2 pr-0 py-3.5" onClick={onCheck}>
+            <div className="pt-px" onClick={onCheck}>
                 <Checkbox
                     checked={isChecked}
-                    className={cn('h-3.5 w-3.5 transition-opacity', isChecked ? 'opacity-100' : 'opacity-0 group-hover:opacity-100')}
+                    className={cn(
+                        'h-3.5 w-3.5 transition-opacity',
+                        isChecked ? 'opacity-100' : 'opacity-40 group-hover:opacity-100',
+                    )}
                     aria-label="Select conversation"
                 />
             </div>
 
-            <button type="button" onClick={onClick} className="flex-1 min-w-0 text-left">
-                <div className="flex-1 px-3 py-3.5 min-w-0">
-                    <div className="flex items-start gap-2.5">
-                        <Avatar className="size-8 shrink-0 mt-0.5">
-                            <AvatarImage src={conversation.customer?.avatar ?? undefined} alt={conversation.customer?.name ?? ''} />
-                            <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
-                                {getInitials(conversation.customer?.name)}
+            <div className="flex-1 min-w-0">
+                {/* Sender + date */}
+                <div className="flex items-baseline gap-2">
+                    <span
+                        className={cn(
+                            'flex-1 min-w-0 truncate text-[13.5px] leading-5',
+                            unread ? 'font-bold text-foreground' : 'text-foreground/85',
+                        )}
+                    >
+                        {conversation.customer?.name ?? 'Unknown'}
+                    </span>
+                    {conversation.assigned_user && (
+                        <Avatar className="size-4 self-center shrink-0" title={`Assigned to ${conversation.assigned_user.name}`}>
+                            <AvatarImage src={conversation.assigned_user.avatar ?? undefined} alt={conversation.assigned_user.name} />
+                            <AvatarFallback className="bg-muted text-muted-foreground text-[8px] font-semibold">
+                                {getInitials(conversation.assigned_user.name)}
                             </AvatarFallback>
                         </Avatar>
-
-                        <div className="flex-1 min-w-0">
-                            {/* Name + time */}
-                            <div className="flex items-center justify-between gap-1 mb-0.5">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                    {conversation.is_unread && !isSelected && (
-                                        <span className="h-2 w-2 rounded-full bg-primary shrink-0" aria-label="Unread" />
-                                    )}
-                                    <span
-                                        className={cn(
-                                            'text-[13px] truncate leading-tight',
-                                            conversation.is_unread && !isSelected
-                                                ? 'font-bold text-foreground'
-                                                : 'font-semibold text-foreground/90',
-                                        )}
-                                    >
-                                        {conversation.customer?.name ?? 'Unknown'}
-                                    </span>
-                                </div>
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                    <span className="text-[11px] text-muted-foreground/60 tabular-nums">
-                                        {relativeTime(conversation.last_reply_at ?? conversation.created_at)}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        onClick={onStar}
-                                        className={cn(
-                                            'opacity-0 group-hover:opacity-100 transition-opacity p-0.5 rounded',
-                                            conversation.starred && 'opacity-100',
-                                        )}
-                                        aria-label={conversation.starred ? 'Unstar' : 'Star'}
-                                    >
-                                        <StarIcon
-                                            className={cn(
-                                                'h-3.5 w-3.5 transition-colors',
-                                                conversation.starred
-                                                    ? 'fill-amber-400 text-amber-400'
-                                                    : 'text-muted-foreground/50 hover:text-amber-400',
-                                            )}
-                                        />
-                                    </button>
-                                </div>
-                            </div>
-
-                            {/* Subject */}
-                            <p
-                                className={cn(
-                                    'text-[12.5px] truncate mb-2 leading-snug',
-                                    conversation.is_unread && !isSelected ? 'text-foreground/80 font-medium' : 'text-muted-foreground',
-                                )}
-                            >
-                                {conversation.subject}
-                            </p>
-
-                            {/* Metadata row */}
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                                {isSnoozed && (
-                                    <span className="inline-flex items-center gap-0.5 text-[11px] text-warning font-medium px-1.5 py-0.5 rounded-md bg-warning/10">
-                                        <ClockIcon className="h-2.5 w-2.5" />
-                                        Snoozed
-                                    </span>
-                                )}
-
-                                {marker?.state === 'needs_you' && (
-                                    <span
-                                        className="inline-flex items-center gap-0.5 text-[11px] text-warning font-medium px-1.5 py-0.5 rounded-md bg-warning/10"
-                                        title={marker.label ? capitalise(marker.label) : 'The AI agent handed this to a person'}
-                                    >
-                                        <HandIcon className="h-2.5 w-2.5" />
-                                        Needs you
-                                    </span>
-                                )}
-                                {marker?.state === 'draft_ready' && (
-                                    <span
-                                        className="inline-flex items-center gap-0.5 text-[11px] text-info font-medium px-1.5 py-0.5 rounded-md bg-info/10"
-                                        title="The AI agent has written a reply for you to check and send"
-                                    >
-                                        <SparklesIcon className="h-2.5 w-2.5" />
-                                        Draft ready
-                                    </span>
-                                )}
-
-                                {(conversation.related_open_count ?? 0) > 0 && (
-                                    <span
-                                        className="inline-flex items-center text-[11px] text-muted-foreground font-medium px-1.5 py-0.5 rounded-md bg-muted/60"
-                                        title={`This customer has ${conversation.related_open_count} other open conversation${
-                                            conversation.related_open_count === 1 ? '' : 's'
-                                        }`}
-                                    >
-                                        +{conversation.related_open_count} open
-                                    </span>
-                                )}
-
-                                {categoryLabel && (
-                                    <span
-                                        className="inline-flex items-center text-[11px] text-muted-foreground font-medium px-1.5 py-0.5 rounded-md border border-border"
-                                        title="Category chosen by the AI agent"
-                                    >
-                                        {categoryLabel}
-                                    </span>
-                                )}
-
-                                {tags.slice(0, 2).map((tag) => (
-                                    <span
-                                        key={tag.id}
-                                        className="text-[11px] px-1.5 py-0.5 rounded-md font-medium"
-                                        style={{ backgroundColor: tag.color + '1f', color: tag.color }}
-                                    >
-                                        {tag.name}
-                                    </span>
-                                ))}
-
-                                {conversation.assigned_user && (
-                                    <div className="ml-auto flex items-center gap-1">
-                                        <Avatar className="size-[18px]">
-                                            <AvatarImage
-                                                src={conversation.assigned_user.avatar ?? undefined}
-                                                alt={conversation.assigned_user.name}
-                                            />
-                                            <AvatarFallback className="bg-muted text-muted-foreground text-[9px] font-semibold">
-                                                {getInitials(conversation.assigned_user.name)}
-                                            </AvatarFallback>
-                                        </Avatar>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    </div>
+                    )}
+                    <span
+                        className={cn(
+                            'shrink-0 text-[11.5px] tabular-nums',
+                            unread ? 'font-bold text-foreground' : 'text-muted-foreground',
+                        )}
+                    >
+                        {relativeTime(conversation.last_reply_at ?? conversation.created_at)}
+                    </span>
                 </div>
-            </button>
+
+                {/* Subject */}
+                <p
+                    className={cn(
+                        'truncate text-[13px] leading-5',
+                        unread ? 'font-bold text-foreground' : 'text-foreground/85',
+                    )}
+                >
+                    {conversation.subject || '(no subject)'}
+                </p>
+
+                {/* Snippet + labels + star */}
+                <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="flex-1 min-w-0 truncate text-[12.5px] leading-5 text-muted-foreground">
+                        {conversation.preview ?? ''}
+                    </span>
+
+                    {isSnoozed && (
+                        <span className={cn(chip, 'text-warning bg-warning/12')}>
+                            <ClockIcon className="h-2.5 w-2.5" />
+                            Snoozed
+                        </span>
+                    )}
+                    {marker?.state === 'needs_you' && (
+                        <span
+                            className={cn(chip, 'text-warning bg-warning/12')}
+                            title={marker.label ? capitalise(marker.label) : 'The AI agent handed this to a person'}
+                        >
+                            <HandIcon className="h-2.5 w-2.5" />
+                            Needs you
+                        </span>
+                    )}
+                    {marker?.state === 'draft_ready' && (
+                        <span
+                            className={cn(chip, 'text-info bg-info/12')}
+                            title="The AI agent has written a reply for you to check and send"
+                        >
+                            <SparklesIcon className="h-2.5 w-2.5" />
+                            Draft ready
+                        </span>
+                    )}
+                    {(conversation.related_open_count ?? 0) > 0 && (
+                        <span
+                            className={cn(chip, 'text-muted-foreground bg-muted')}
+                            title={`This customer has ${conversation.related_open_count} other open conversation${
+                                conversation.related_open_count === 1 ? '' : 's'
+                            }`}
+                        >
+                            +{conversation.related_open_count}
+                        </span>
+                    )}
+                    {categoryLabel && (
+                        <span
+                            className={cn(chip, 'max-w-[7.5rem] truncate block text-muted-foreground bg-muted')}
+                            title={`${categoryLabel} (category chosen by the AI agent)`}
+                        >
+                            {categoryLabel}
+                        </span>
+                    )}
+                    {tags.slice(0, 1).map((tag) => (
+                        <span
+                            key={tag.id}
+                            className={cn(chip, 'max-w-[6rem] truncate block')}
+                            style={{ backgroundColor: tag.color + '26', color: tag.color }}
+                            title={tag.name}
+                        >
+                            {tag.name}
+                        </span>
+                    ))}
+
+                    <button
+                        type="button"
+                        onClick={onStar}
+                        className="shrink-0 -mr-0.5 p-0.5 rounded-full hover:bg-muted transition-colors"
+                        aria-label={conversation.starred ? 'Unstar' : 'Star'}
+                    >
+                        <StarIcon
+                            className={cn(
+                                'h-4 w-4 transition-colors',
+                                conversation.starred
+                                    ? 'fill-amber-400 text-amber-400'
+                                    : 'text-muted-foreground/40 group-hover:text-muted-foreground hover:!text-foreground',
+                            )}
+                        />
+                    </button>
+                </div>
+            </div>
         </div>
     );
 }

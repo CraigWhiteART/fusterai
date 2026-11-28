@@ -67,21 +67,25 @@ export default function ConversationHeader({
     return (
         <div className="flex items-start gap-3 px-5 py-3 border-b border-border bg-background shrink-0">
             <div className="flex-1 min-w-0 pt-0.5">
-                <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-mono text-muted-foreground/50 bg-muted/60 px-1.5 py-0.5 rounded shrink-0">
-                        #{conversation.id}
+                {/* Subject with its labels beside it, as in Gmail. */}
+                <h2 className="text-[1.3rem] font-normal leading-snug text-foreground line-clamp-2">
+                    {title}
+                    <span className="inline-flex items-center gap-1 align-middle ml-2 -mt-0.5">
+                        <span className={cn('text-[11px] leading-4 px-1.5 rounded font-medium', priorityConfig[conversation.priority]?.color)}>
+                            {priorityConfig[conversation.priority]?.label}
+                        </span>
+                        <Badge
+                            variant={conversation.status === 'open' ? 'default' : 'secondary'}
+                            className="capitalize text-[11px] h-4 px-1.5 rounded"
+                        >
+                            {conversation.status}
+                        </Badge>
                     </span>
-                    <h2 className="text-sm font-semibold leading-snug line-clamp-2">{title}</h2>
-                </div>
-                <div className="flex items-center gap-1.5 flex-wrap mt-1">
-                    <span className="text-[11px] text-muted-foreground/70">{conversation.mailbox?.name}</span>
+                </h2>
+                <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                    <span className="text-[11px] font-mono text-muted-foreground/60">#{conversation.id}</span>
                     <span className="text-muted-foreground/30 text-[10px]">·</span>
-                    <span className={cn('text-[11px] px-1.5 py-0.5 rounded-md font-medium', priorityConfig[conversation.priority]?.color)}>
-                        {priorityConfig[conversation.priority]?.label}
-                    </span>
-                    <Badge variant={conversation.status === 'open' ? 'default' : 'secondary'} className="capitalize text-[11px] h-5 px-1.5">
-                        {conversation.status}
-                    </Badge>
+                    <span className="text-[11px] text-muted-foreground/70">{conversation.mailbox?.name}</span>
                     {snoozed && (
                         <span className="inline-flex items-center gap-1 text-[11px] text-warning bg-warning/10 px-1.5 py-0.5 rounded-md">
                             <ClockIcon className="h-2.5 w-2.5" />
