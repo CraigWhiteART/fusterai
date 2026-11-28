@@ -114,14 +114,14 @@ export default function ConversationRow({
                     {/* Labels give way to the snippet: they shrink and clip, as in Gmail. */}
                     <span className="flex items-center gap-1 min-w-0 shrink overflow-hidden">
                         {isSnoozed && (
-                            <span className={cn(chip, 'text-warning bg-warning/12')}>
+                            <span className={cn(chip, 'shrink-0 text-warning bg-warning/12')}>
                                 <ClockIcon className="h-2.5 w-2.5" />
                                 Snoozed
                             </span>
                         )}
                         {marker?.state === 'needs_you' && (
                             <span
-                                className={cn(chip, 'text-warning bg-warning/12')}
+                                className={cn(chip, 'shrink-0 text-warning bg-warning/12')}
                                 title={marker.label ? capitalise(marker.label) : 'The AI agent handed this to a person'}
                             >
                                 <HandIcon className="h-2.5 w-2.5" />
@@ -130,7 +130,7 @@ export default function ConversationRow({
                         )}
                         {marker?.state === 'draft_ready' && (
                             <span
-                                className={cn(chip, 'text-info bg-info/12')}
+                                className={cn(chip, 'shrink-0 text-info bg-info/12')}
                                 title="The AI agent has written a reply for you to check and send"
                             >
                                 <SparklesIcon className="h-2.5 w-2.5" />
@@ -139,7 +139,7 @@ export default function ConversationRow({
                         )}
                         {(conversation.related_open_count ?? 0) > 0 && (
                             <span
-                                className={cn(chip, 'text-muted-foreground bg-muted')}
+                                className={cn(chip, 'shrink-0 text-muted-foreground bg-muted')}
                                 title={`This customer has ${conversation.related_open_count} other open conversation${
                                     conversation.related_open_count === 1 ? '' : 's'
                                 }`}
