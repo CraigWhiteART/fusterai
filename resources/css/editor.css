@@ -55,6 +55,15 @@
 }
 
 /* Thread body prose styles */
+/* Emails (e.g. Shopify contact forms) put text in <pre>: wrap it, and long words or URLs, instead of scrolling sideways. */
+.prose {
+    overflow-wrap: anywhere;
+}
+
+.prose pre {
+    white-space: pre-wrap;
+}
+
 .prose-invert a {
     color: rgba(255, 255, 255, 0.85);
 }
