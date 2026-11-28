@@ -44,6 +44,10 @@ export interface AiDraftPanelProps {
  * error banner · "Needs a human" banner (+ what the agent found) · generating
  * (skeleton or streamed text) · draft with Use this draft / Retry / Dismiss, the "why"
  * disclosure and the feedback seam. Renders nothing when there is nothing to say.
+ *
+ * When the run gave reply options (the reply depends on a decision only staff
+ * can make), they are shown as a choice above the draft text; the selected
+ * option's reply is the text shown, inserted and commented on.
  */
 export default function AiDraftPanel({
     draft,
@@ -66,12 +70,19 @@ export default function AiDraftPanel({
 }: AiDraftPanelProps) {
     const draftRef = useRef<HTMLDivElement>(null);
     const [selection, setSelection] = useState('');
+    // Which reply option is picked, remembered per run (a new run starts at the first).
+    const [choice, setChoice] = useState<{ runId: number; index: number } | null>(null);
 
     const handoverRun = run && run.decision === 'handover' ? run : null;
     const handover = handoverRun?.handover_label ?? handoverLabel(handoverReason ?? handoverRun?.handover_reason);
     // Only explain a draft with the run that wrote it.
     const draftRun = run && draft && run.decision === 'draft' && draft.id !== null && run.ai_suggestion_id === draft.id ? run : null;
-    const shownText = preview?.text ?? draft?.content ?? '';
+    const options = (Array.isArray(draftRun?.options) ? draftRun.options : []).filter((o) => o && o.reply);
+    const optionIndex = choice && draftRun && choice.runId === draftRun.id && choice.index < options.length ? choice.index : 0;
+    const option = options.length > 0 ? options[optionIndex] : null;
+    // The draft text in force: the picked option's reply, else the suggestion.
+    const draftText = option?.reply ?? draft?.content ?? '';
+    const shownText = preview?.text ?? draftText;
     // The gate is about the latest live run; only apply it to the draft that run wrote.
     const gate = actionGate && draftRun && actionGate.runId === draftRun.id && actionGate.state !== 'ready' ? actionGate : null;
     const waiting = gate?.state === 'waiting';
@@ -163,6 +174,62 @@ export default function AiDraftPanel({
                                         </button>
                                     </div>
                                 )}
+                                {draftRun && option && (
+                                    <div className="mb-2 rounded-md border border-warning/40 bg-warning/10 p-2.5">
+                                        <p className="text-xs font-semibold text-foreground">
+                                            {options.length > 1
+                                                ? 'This reply depends on your decision. Pick one:'
+                                                : 'This reply depends on your decision. Only this option passed the checks:'}
+                                        </p>
+                                        <div className="mt-1.5 flex flex-col gap-1.5" role="radiogroup" aria-label="Reply options">
+                                            {options.map((o, i) => {
+                                                const picked = i === optionIndex;
+                                                return (
+                                                    <button
+                                                        key={i}
+                                                        type="button"
+                                                        role="radio"
+                                                        aria-checked={picked}
+                                                        onClick={() => {
+                                                            preview?.clear();
+                                                            setSelection('');
+                                                            setChoice({ runId: draftRun.id, index: i });
+                                                        }}
+                                                        className={cn(
+                                                            'flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors',
+                                                            picked
+                                                                ? 'border-primary bg-background ring-1 ring-primary'
+                                                                : 'border-border bg-background/60 hover:border-primary/50',
+                                                        )}
+                                                    >
+                                                        <span
+                                                            className={cn(
+                                                                'mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border',
+                                                                picked
+                                                                    ? 'border-primary bg-primary text-primary-foreground'
+                                                                    : 'border-muted-foreground/50',
+                                                            )}
+                                                        >
+                                                            {picked && <CheckIcon className="h-2.5 w-2.5" />}
+                                                        </span>
+                                                        <span className="min-w-0 flex-1">
+                                                            <span className="block font-semibold text-foreground">{o.label}</span>
+                                                            {o.when && <span className="mt-0.5 block text-muted-foreground">{o.when}</span>}
+                                                        </span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                        {option.staff_action && (
+                                            <p className="mt-2 flex items-start gap-1.5 text-xs text-foreground">
+                                                <AlertTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
+                                                <span>
+                                                    <span className="font-semibold">Before sending:</span> {option.staff_action}
+                                                </span>
+                                            </p>
+                                        )}
+                                    </div>
+                                )}
                                 <div
                                     ref={draftRef}
                                     onMouseUp={readSelection}
@@ -205,7 +272,8 @@ export default function AiDraftPanel({
                                     <Button
                                         size="sm"
                                         className="flex-1 h-7 text-xs"
-                                        onClick={onAccept}
+                                        // An option's reply is not the suggestion's text: hand over what is shown.
+                                        onClick={option && onAcceptText ? () => onAcceptText(shownText) : onAccept}
                                         disabled={needsRewrite}
                                         variant={waiting ? 'outline' : 'default'}
                                         title={
@@ -217,7 +285,11 @@ export default function AiDraftPanel({
                                         }
                                     >
                                         {waiting ? <HourglassIcon className="h-3 w-3 mr-1" /> : <CheckIcon className="h-3 w-3 mr-1" />}
-                                        {waiting ? 'Use this draft (send after the action is done)' : 'Use this draft'}
+                                        {waiting
+                                            ? 'Use this draft (send after the action is done)'
+                                            : option && options.length > 1
+                                              ? `Use “${option.label}”`
+                                              : 'Use this draft'}
                                     </Button>
                                     <Button size="sm" variant="outline" className="h-7 text-xs" onClick={onRetry} disabled={!aiConfigured}>
                                         <RefreshCwIcon className="h-3 w-3 mr-1" /> {needsRewrite ? 'Redraft' : 'Retry'}
@@ -237,7 +309,7 @@ export default function AiDraftPanel({
                                     <DraftFeedback
                                         key={draftRun.id}
                                         runId={draftRun.id}
-                                        draftText={draft.content}
+                                        draftText={draftText}
                                         selection={selection}
                                         preview={preview}
                                         conversationId={conversationId}

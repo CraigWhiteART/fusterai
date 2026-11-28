@@ -71,6 +71,7 @@ final class PolicyGate
      *     risk_flags: list<string>,
      *     writer_handover: string|null,
      *     needs_human?: bool,
+     *     has_options?: bool,
      *     related_open_conversations?: bool,
      *     order_withheld: bool,
      *     missing_evidence: list<string>,
@@ -175,8 +176,11 @@ final class PolicyGate
         $check(($in['risk_flags'] ?? ['unknown']) === [], 'risk_flags');
         $check(($in['order_withheld'] ?? true) === false, 'order_email_mismatch');
         $check(($in['missing_evidence'] ?? ['unknown']) === [], 'missing_evidence');
-        // A holding reply: the writer says a teammate must still decide or act.
+        // The person sending must still check or do something first.
         $check(($in['needs_human'] ?? true) === false, 'needs_human');
+        // Reply options: the reply depends on a decision, so a person picks
+        // one of the options. Never sent unattended.
+        $check(($in['has_options'] ?? true) === false, 'choose_option');
         // The customer has another open conversation waiting on staff: the
         // same question may be asked twice, so a person looks at them together.
         $check(($in['related_open_conversations'] ?? true) === false, 'related_open_conversations');

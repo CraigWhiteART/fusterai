@@ -53,13 +53,21 @@ class ComposeReplyAgent implements Agent, HasProviderOptions, HasStructuredOutpu
     {
         return [
             'reply' => $schema->string()
-                ->description('The customer-facing email body. Empty when handing over.')
+                ->description('The customer-facing email body. Empty when handing over. When options are given, the same text as the first option\'s reply.')
+                ->required(),
+            'options' => $schema->array()->items($schema->object([
+                'label' => $schema->string()->description('2 to 5 words naming the outcome, e.g. "Refund the shipping", "Decline, explain why", "Send a replacement"')->required(),
+                'reply' => $schema->string()->description('The full email body for this outcome, with greeting and sign-off, written as the final answer with the action already done')->required(),
+                'staff_action' => $schema->string()->description('What the person sending must do before sending this option, e.g. "Refund the express shipping fee on #SD11065 in Shopify". Empty when nothing is needed.')->required(),
+                'when' => $schema->string()->description('One short sentence on when to pick this option')->required(),
+            ])->withoutAdditionalProperties())
+                ->description('Empty unless the reply depends on a decision or check only the person sending can make. Then 2 to 4 complete alternative replies, one per realistic outcome, the best supported first.')
                 ->required(),
             'claims' => $schema->array()->items($schema->object([
-                'text' => $schema->string()->description('A factual statement made in the reply')->required(),
+                'text' => $schema->string()->description('A factual statement made in the reply or in an option')->required(),
                 'sources' => $schema->array()->items($schema->string())
                     ->description('Evidence ids (E1...) or knowledge ids (K12...) that support it')->required(),
-            ])->withoutAdditionalProperties())->description('Every factual statement in the reply with its sources')->required(),
+            ])->withoutAdditionalProperties())->description('Every factual statement in the reply and in every option, with its sources')->required(),
             'rules_used' => $schema->array()->items($schema->string())
                 ->description('Playbook rule ids that shaped the reply')->required(),
             'handover_reason' => $schema->string()->nullable()
@@ -67,7 +75,7 @@ class ComposeReplyAgent implements Agent, HasProviderOptions, HasStructuredOutpu
             'internal_note' => $schema->string()
                 ->description('Short note for the support agent: what you found and anything they should check or decide')->required(),
             'needs_human' => $schema->boolean()
-                ->description('true when the reply is a holding reply: a person must still decide or do something (cancel, refund, replace, change an order, check with the warehouse or courier)')->required(),
+                ->description('true whenever options are given, and whenever the person sending must still check or do something before this reply can go out')->required(),
         ];
     }
 }

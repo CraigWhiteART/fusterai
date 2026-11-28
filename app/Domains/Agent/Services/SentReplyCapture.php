@@ -20,6 +20,10 @@ use Illuminate\Database\UniqueConstraintViolationException;
  *   Gmail reply:                        gmail_reply (% only when derived)
  *
  * "Derived" = at most DERIVED_MAX_CHANGE percent different from the draft.
+ *
+ * When the run gave reply options, the sent text is compared with every
+ * option and the closest one counts as the draft; which one that was is
+ * recorded in meta (`option_index`, 0-based, and `option_label`).
  */
 class SentReplyCapture
 {
@@ -65,6 +69,15 @@ class SentReplyCapture
         $final = PlainText::from($thread->body_plain ?: $thread->body);
         $draft = (string) $run->draft;
         $percent = PlainText::percentChanged(mb_substr($draft, 0, self::COMPARE_CHARS), mb_substr($final, 0, self::COMPARE_CHARS));
+        $optionIndex = null;
+        $optionLabel = null;
+        foreach (array_values((array) ($run->options ?? [])) as $i => $option) {
+            $reply = (string) ($option['reply'] ?? '');
+            $change = PlainText::percentChanged(mb_substr($reply, 0, self::COMPARE_CHARS), mb_substr($final, 0, self::COMPARE_CHARS));
+            if ($optionIndex === null || $change < $percent) {
+                [$optionIndex, $optionLabel, $draft, $percent] = [$i, (string) ($option['label'] ?? ''), $reply, $change];
+            }
+        }
         $derived = $percent <= self::DERIVED_MAX_CHANGE;
 
         $kind = match (true) {
@@ -90,6 +103,8 @@ class SentReplyCapture
                     'similarity_change' => $percent,
                     'origin' => $thread->origin,
                     'reason' => $kind === FeedbackEvent::KIND_REJECTED ? 'wrote_own_reply' : null,
+                    // The reply option the sent text is closest to (only when it was derived from one).
+                    ...($optionIndex !== null && $derived ? ['option_index' => $optionIndex, 'option_label' => $optionLabel] : []),
                 ],
             ]);
         } catch (UniqueConstraintViolationException) {

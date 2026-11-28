@@ -135,6 +135,22 @@ export interface RunValidatorIssue {
     check: string;
     value: string;
     problem: string;
+    /** 1-based number of the reply option the issue is in; absent for a single reply. */
+    option?: number;
+}
+
+/**
+ * One reply option: a complete alternative reply for one outcome of a decision
+ * only staff can make. The person picks one, does `staff_action`, and sends it.
+ */
+export interface RunOption {
+    /** 2-5 words naming the outcome, e.g. "Refund the shipping". */
+    label: string;
+    reply: string;
+    /** What to do before sending; empty when nothing is needed. */
+    staff_action: string;
+    /** One sentence on when to pick it. */
+    when: string;
 }
 
 export interface AgentRunPayload {
@@ -146,6 +162,8 @@ export interface AgentRunPayload {
     handover_reason: string | null;
     handover_label: string | null;
     draft: string | null;
+    /** Reply options when the reply depends on a staff decision; `draft` is the first one's reply. Absent on older runs. */
+    options?: RunOption[] | null;
     internal_note: string | null;
     ai_suggestion_id: number | null;
     customer_thread_id: number | null;
@@ -184,7 +202,9 @@ export interface AgentRunPayload {
         error: boolean;
         rewrites: number;
         deterministic: RunValidatorIssue[][];
-        llm: { verdict: 'pass' | 'fail'; issues: { quote: string; problem: string }[] } | { error: string } | null;
+        llm: { verdict: 'pass' | 'fail'; issues: { option?: number | null; quote: string; problem: string }[] } | { error: string } | null;
+        /** Reply options that failed the checks and were left out. */
+        dropped_options?: { label: string; reply: string; problems: string[] }[];
         rejected_draft: string | null;
     } | null;
     evidence: {

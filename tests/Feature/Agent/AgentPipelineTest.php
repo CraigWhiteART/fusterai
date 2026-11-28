@@ -389,7 +389,7 @@ test('tokens and cost are recorded from every model call', function () {
         ->and(collect($run->trace['usage'])->pluck('step')->all())->toBe(['triage', 'writer', 'writer_fallback', 'validator']);
 });
 
-test('a holding reply is a draft that waits for a teammate', function () {
+test('a single reply the writer flags as needing a person is a draft that is never auto-sent', function () {
     $case = agentTCase('Please cancel my order.');
     agentTFakeTriage('order_status');
     agentTFakeWriter(['reply' => 'Hi Alex, I have passed your cancellation request to the team.', 'needs_human' => true, 'internal_note' => 'Cancel the order if it has not shipped.']);
@@ -402,7 +402,7 @@ test('a holding reply is a draft that waits for a teammate', function () {
         ->and($run->internal_note)->toContain('Cancel the order');
 });
 
-test('a reply that refers to the team needs a person even without the flag', function () {
+test('a reply that refers to the team needs a person even without the flag (backstop)', function () {
     $case = agentTCase('Can I get a discount?');
     agentTFakeTriage('order_status');
     agentTFakeWriter(['reply' => 'Hi Alex, a teammate will check and get back to you.']);
@@ -411,20 +411,28 @@ test('a reply that refers to the team needs a person even without the flag', fun
     expect(agentTRunLive($case)->auto_send['blockers'])->toContain('needs_human');
 });
 
-test('a first-person holding reply needs a person even without the flag', function () {
+test('a holding reply is no longer asked for, and one that slips through still needs a person', function () {
     $case = agentTCase('Can I get a discount?');
     agentTFakeTriage('order_status');
     agentTFakeWriter(['reply' => "Hi Alex, I'll look into this and get back to you."]);
     agentTFakeValidator('pass');
 
-    expect(agentTRunLive($case)->auto_send['blockers'])->toContain('needs_human');
+    $run = agentTRunLive($case);
+
+    expect($run->auto_send['blockers'])->toContain('needs_human')
+        ->and($run->auto_send['blockers'])->not->toContain('choose_option')
+        ->and($run->options)->toBeNull();
 });
 
-test('the writer is told to write in the first person and never mention a teammate', function () {
-    $prompt = (new ReflectionClass(PromptBuilder::class))->getFileName();
+test('the writer is told to write in the first person, never mention a teammate and never write a holding reply', function () {
+    $prompt = (string) file_get_contents((string) (new ReflectionClass(PromptBuilder::class))->getFileName());
 
-    expect(file_get_contents($prompt))->toContain('Never mention a teammate')
-        ->not->toContain('say a teammate will');
+    expect($prompt)->toContain('Never mention a teammate')
+        ->toContain('Never write a holding reply')
+        ->not->toContain('say a teammate will')
+        ->not->toContain('say you will look into it')
+        // The validator no longer lets a holding phrase pass.
+        ->not->toContain('is allowed: it is not a factual claim and not a promise');
 });
 
 test('required evidence that is missing is asked for in a draft that cannot auto-send', function () {

@@ -151,7 +151,7 @@ unknown --reconcile--> succeeded | failed (only after two empty looks) | stays u
 - **Auto-send** waits for the actions a reply depends on and turns back into a draft if any needs a human or fails ([agent-autosend.md](agent-autosend.md#replies-that-depend-on-an-action)).
 - **Human sends**: the composer / API reply refuses a message while `blocksSending` is true for the current draft's run, unless the person edited the text and confirmed `send_anyway: true` (`ReplySendGuard`, [agent-api.md](agent-api.md#sending-a-reply-while-the-draft-waits-on-a-shopify-action)).
 
-The deterministic validator fails a draft that claims a completed action ("I have refunded / cancelled your order / updated your address / sent a replacement / created a discount code / put your order on hold") unless the ledger has `action.proposed.*` (this run) or `action.succeeded.*` for that action (a still-pending action from an earlier run does not count: this reply would not wait for it) (check `claimed_action`).
+The deterministic validator fails a draft that claims a completed action ("I have refunded / cancelled your order / updated your address / sent a replacement / created a discount code / put your order on hold") unless the ledger has `action.proposed.*` (this run) or `action.succeeded.*` for that action (a still-pending action from an earlier run does not count: this reply would not wait for it) (check `claimed_action`). One exception: a **reply option** (see [agent-api.md](agent-api.md#reply-options)) states its own outcome as done because staff do it by hand before sending, so a claimed action is accepted when the option's `staff_action` names it (refund / cancel / address / discount or code / replacement or send / hold). A single reply gets no such exception.
 
 ---
 

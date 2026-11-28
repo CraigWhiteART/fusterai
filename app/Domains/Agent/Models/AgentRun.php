@@ -26,6 +26,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $playbook_version_id
  * @property array<string, mixed>|null $evidence
  * @property string|null $draft
+ * @property list<array{label: string, reply: string, staff_action: string, when: string}>|null $options
  * @property string|null $internal_note
  * @property list<array<string, mixed>>|null $claims
  * @property list<string>|null $rules_used
@@ -87,6 +88,7 @@ class AgentRun extends Model
         'playbook_version_id',
         'evidence',
         'draft',
+        'options',
         'internal_note',
         'claims',
         'rules_used',
@@ -113,6 +115,7 @@ class AgentRun extends Model
         'config' => 'array',
         'triage' => 'array',
         'evidence' => 'array',
+        'options' => 'array',
         'claims' => 'array',
         'rules_used' => 'array',
         'proposed_actions' => 'array',

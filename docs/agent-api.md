@@ -33,6 +33,10 @@ Returns the latest run of that purpose for the conversation.
     "handover_reason": null,        // machine-readable, see "Handover reasons"
     "handover_label": null,         // human-readable sentence fragment for the reason
     "draft": "Hi Alex, ...",        // null when decision = handover (never a made-up answer)
+    "options": [                    // reply options, [] when the reply does not depend on a decision (see "Reply options")
+      { "label": "Refund the shipping", "reply": "Hi Alex, I've refunded ...",
+        "staff_action": "Refund the express shipping fee on #SD11065 in Shopify", "when": "The parcel was sent by standard post." }
+    ],                              // draft always equals options[0].reply
     "internal_note": "Why: ...",    // for staff; on handover: why it stopped + what it found
     "ai_suggestion_id": 456,        // the AiSuggestion row the existing UI shows (live drafts only)
     "customer_thread_id": 789,      // the customer message this run answered
@@ -68,7 +72,10 @@ Returns the latest run of that purpose for the conversation.
       "deterministic": [            // one list of issues per validation round
         [ { "check": "money", "value": "$49.95", "problem": "The amount $49.95 does not appear ..." } ]
       ],                            // check: empty | unknown_source | link | link_domain | money | date | discount_code | identifier | voice | length
-      "llm": { "verdict": "pass", "issues": [ { "quote": "...", "problem": "..." } ] } | { "error": "..." } | null,
+      "llm": { "verdict": "pass", "issues": [ { "option": null, "quote": "...", "problem": "..." } ] } | { "error": "..." } | null,
+                                    // option: 1-based option number the issue is in; null for a single reply
+      "dropped_options": [ { "label": "...", "reply": "...", "problems": ["..."] } ],
+                                    // only when options failed the checks and were left out
       "rejected_draft": null        // the last draft when the run handed over (staff eyes only)
     },
     "evidence": {
@@ -126,6 +133,23 @@ Automatic drafting (new mail, chat, webhooks) still follows the mode: `off` = no
 ### Sending a reply while the draft waits on a Shopify action
 
 `POST /conversations/{conversation}/threads` (the composer) and `POST /api/conversations/{conversation}/reply` refuse a **message** while the conversation's current agent draft (latest live run that drafted and was not answered yet) has `ActionGate::blocksSending($run)` true: a reply-blocking action is waiting for approval, still running, or failed. The response is a validation error on `send_anyway` (422 JSON; Inertia `errors.send_anyway`). It is accepted only when the person **changed the text** and sends `send_anyway: true` after confirming; that send is logged (`agent-actions` activity log, event `reply_sent_despite_actions`). Notes are never checked. Code: `App\Domains\Commerce\Actions\ReplySendGuard`. The composer sends the flag after its "Send this reply anyway?" confirmation.
+
+### Reply options
+
+The owners decide first and then send one email that states the outcome, so the agent never writes a holding reply ("I'll look into it and get back to you"). When the right reply depends on a decision or check only staff can make (refund, replacement, cancellation, discount, address change, an exception), the writer returns `options`: 2 to 4 complete alternative replies, one per realistic outcome, each written as if the decision is made and the action done.
+
+| Field | Meaning |
+|---|---|
+| `label` | 2-5 words naming the outcome ("Refund the shipping", "Decline, explain why") |
+| `reply` | the full email body for that outcome |
+| `staff_action` | what the person must do before sending (in Shopify, by hand); empty when nothing is needed |
+| `when` | one sentence on when to pick it |
+
+- The first option is the one the playbook / knowledge most support, and `draft` (and the `AiSuggestion`) is always its reply, enforced in code (`AgentPipeline::absorb`), so simulations, QA and inbox markers work unchanged. At most 4 options are kept.
+- Validation: every option goes through the deterministic checks (an option may state the outcome its `staff_action` covers; see `claimed_action` in agent-actions.md) and all options that pass go to the LLM validator in **one** call, which returns issues per option. After the one rewrite, options that still fail are dropped (`validator.dropped_options`); one survivor is kept as a single-option list; none surviving is a `validation_failed` handover.
+- A run with options is never auto-sent: blockers `choose_option` and `needs_human`; `AutoSendGuard` refuses again at send time. A single reply that still contains holding wording gets `needs_human` (regex backstop) and fails the LLM validator.
+- Stored in `agent_runs.options` (jsonb, null when there are none) for every purpose (live, shadow, preview, simulation, test).
+- The draft panel shows the options as a choice above the draft text; "Use this draft" inserts the selected option's reply. When the reply is sent, `SentReplyCapture` compares it with every option and records the closest one in the feedback event's `meta.option_index` (0-based) and `meta.option_label`.
 
 ### Handover reasons
 

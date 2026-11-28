@@ -173,7 +173,7 @@ class CommerceFacts
 
         if ($trackingFound) {
             if ($status->needsAttention()) {
-                $guidance[] = 'The carrier has flagged this shipment ('.$status->label().'). State the carrier status plainly, do not speculate about the cause, and say you are looking into it.';
+                $guidance[] = 'The carrier has flagged this shipment ('.$status->label().'). State the carrier status plainly and do not speculate about the cause. Do not say you are looking into it: if what happens next is a decision for the person sending (reship, refund, wait), give reply options.';
             }
 
             if (filled($tracking['last_mile_carrier'] ?? null) || filled($tracking['last_mile_tracking_number'] ?? null)) {

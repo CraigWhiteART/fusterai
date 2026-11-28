@@ -39,6 +39,8 @@ class ValidatorAgent implements Agent, HasProviderOptions, HasStructuredOutput
         return [
             'verdict' => $schema->string()->enum(['pass', 'fail'])->required(),
             'issues' => $schema->array()->items($schema->object([
+                'option' => $schema->integer()->nullable()
+                    ->description('The number of the option the issue is in, when the draft is a set of options; null for a single reply')->required(),
                 'quote' => $schema->string()->description('Exact words from the draft')->required(),
                 'problem' => $schema->string()->description('Why it is unsupported or against the rules')->required(),
             ])->withoutAdditionalProperties())->description('Empty when the verdict is pass')->required(),

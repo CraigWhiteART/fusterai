@@ -11,11 +11,25 @@ use App\Domains\Agent\Pipeline\EvidenceLedger;
  * added by propose_action), or already done for this conversation
  * (action.succeeded.*, added by ActionOutcomeEvidence). A still-pending action
  * from an earlier run does not count: this run's reply would not wait for it.
+ *
+ * Reply options are the exception: an option is written as if staff have
+ * already done its `staff_action` (they do it by hand before sending), so a
+ * claimed action that the staff_action names is backed by it.
  * Pure: reads only the ledger.
  */
 final class ActionClaims
 {
     private const DONE = "(?:i|we)(?:\\s*'ve|\\s+have)?\\s+(?:now\\s+|just\\s+|already\\s+|gone\\s+ahead\\s+and\\s+)?";
+
+    /** What an option's staff_action must mention to cover a claimed action, per pattern group. */
+    private const STAFF_ACTION_WORDS = [
+        'refund|cancel_order' => '/\b(?:refund|cancel)/i',
+        'cancel_order' => '/\bcancel/i',
+        'change_address' => '/\baddress\b/i',
+        'discount_code' => '/\b(?:discount|coupon|promo|code)\b/i',
+        'replacement' => '/\b(?:replac|re-?send|send|ship)/i',
+        'fulfilment_hold' => '/\bhold\b/i',
+    ];
 
     /** @return array<string, list<string>> action key(s) => patterns */
     private static function patterns(): array
@@ -49,8 +63,11 @@ final class ActionClaims
         ];
     }
 
-    /** @return list<array{check: string, value: string, problem: string}> */
-    public static function unbacked(string $draft, EvidenceLedger $ledger): array
+    /**
+     * @param  string  $staffAction  the reply option's staff_action ('' for a single reply)
+     * @return list<array{check: string, value: string, problem: string}>
+     */
+    public static function unbacked(string $draft, EvidenceLedger $ledger, string $staffAction = ''): array
     {
         $backed = [];
         foreach ($ledger->facts('action') as $fact) {
@@ -65,7 +82,8 @@ final class ActionClaims
                 if (preg_match($pattern, $draft, $match) !== 1) {
                     continue;
                 }
-                $ok = false;
+                // Staff do this option's action by hand before sending it.
+                $ok = trim($staffAction) !== '' && preg_match(self::STAFF_ACTION_WORDS[$keys], $staffAction) === 1;
                 foreach (explode('|', $keys) as $key) {
                     $ok = $ok || isset($backed[$key]);
                 }
@@ -73,7 +91,7 @@ final class ActionClaims
                     $issues[] = [
                         'check' => 'claimed_action',
                         'value' => $match[0],
-                        'problem' => "The draft says \"{$match[0]}\", but no such action was proposed in this run. Do not claim an action is done unless you proposed it.",
+                        'problem' => "The draft says \"{$match[0]}\", but no such action was proposed in this run. Do not claim an action is done unless you proposed it, or it is the outcome of a reply option whose staff_action says to do it.",
                     ];
                 }
             }

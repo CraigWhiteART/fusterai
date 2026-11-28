@@ -2,6 +2,7 @@
 
 require_once __DIR__.'/AutoSendTestHelpers.php';
 
+use App\Domains\Agent\Agents\ComposeReplyAgent;
 use App\Domains\Agent\Agents\TriageAgent;
 use App\Domains\Agent\AutoSend\AutoSendAudit;
 use App\Domains\Agent\AutoSend\AutoSendService;
@@ -236,6 +237,39 @@ test('a new customer message cancels the pending auto-reply and re-runs the pipe
     expect(autoTSent())->toBe([]);
 });
 
+test('a run with reply options is refused at send time even if it was scheduled', function () {
+    $f = autoTWorkspace();
+    $run = autoTRun($f['conversation']);
+    $thread = autoTPending($f['conversation']);
+    expect($run->decision)->toBe('auto_send');
+
+    // The gate never schedules a run with options; the guard refuses one regardless.
+    $run->forceFill(['options' => [['label' => 'Refund', 'reply' => 'Hi Alex, done.', 'staff_action' => 'Refund in Shopify', 'when' => 'If owed.']]])->save();
+    autoTExecute($thread);
+
+    expect(autoTSent())->toBe([])->and($thread->fresh()->meta['auto_send']['cancel_reason'])->toBe('choose_option');
+});
+
+test('reply options keep an otherwise eligible reply a draft', function () {
+    $f = autoTWorkspace();
+    $refund = "Hi Alex,\n\nI've refunded the shipping on your order.\n\nCheers,";
+    ComposeReplyAgent::fake(fn () => agentTStructured([
+        'reply' => $refund, 'claims' => [], 'rules_used' => [], 'handover_reason' => null, 'internal_note' => 'Decide on the refund.', 'needs_human' => true,
+        'options' => [
+            ['label' => 'Refund the shipping', 'reply' => $refund, 'staff_action' => 'Refund the shipping in Shopify', 'when' => 'It went by standard post.'],
+            ['label' => 'Decline', 'reply' => "Hi Alex,\n\nI can't refund the shipping on this order.\n\nCheers,", 'staff_action' => '', 'when' => 'Express was used.'],
+        ],
+    ], 1000, 200, 'claude-opus-5-5'));
+
+    $run = autoTRun($f['conversation']);
+
+    expect($run->decision)->toBe('draft')
+        ->and($run->auto_send['blockers'])->toBe(['needs_human', 'choose_option'])
+        ->and($run->options)->toHaveCount(2)
+        ->and(autoTPending($f['conversation']))->toBeNull()
+        ->and(AiSuggestion::where('agent_run_id', $run->id)->sole()->content)->toBe($refund);
+});
+
 test('a customer message that slips in without the ingest hook is caught at send time', function () {
     $f = autoTWorkspace();
     autoTRun($f['conversation']);
@@ -351,7 +385,7 @@ test('a proposed action that cannot run unattended keeps the reply a draft', fun
 
     $gate = PolicyGate::decide([
         'agent_mode' => 'live', 'kill_switch' => false, 'playbook' => ['mode' => 'auto', 'rollout_percent' => 100, 'always_human' => false],
-        'rollout_bucket' => 1, 'risk_flags' => [], 'writer_handover' => null, 'needs_human' => false, 'related_open_conversations' => false, 'order_withheld' => false, 'missing_evidence' => [],
+        'rollout_bucket' => 1, 'risk_flags' => [], 'writer_handover' => null, 'needs_human' => false, 'has_options' => false, 'related_open_conversations' => false, 'order_withheld' => false, 'missing_evidence' => [],
         'validator_passed' => true, 'validator_error' => false, 'has_draft' => true,
         'proposed_actions' => [['action' => 'refund', 'status' => 'proposed']], 'auto_send' => $context,
     ]);

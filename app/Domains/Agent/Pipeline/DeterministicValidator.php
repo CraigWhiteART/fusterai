@@ -24,6 +24,7 @@ class DeterministicValidator
      * @param  list<array<string, mixed>>  $claims
      * @param  array<string, array{id: string, kind: string, title: string|null, body: string, scope: array<string, mixed>}>  $knowledgeSeen
      * @param  list<string>  $allowedDomains
+     * @param  string  $staffAction  for a reply option: what staff do before sending it, which backs the outcome it states
      * @return list<array{check: string, value: string, problem: string}>
      */
     public function check(
@@ -33,6 +34,7 @@ class DeterministicValidator
         array $knowledgeSeen,
         VoiceSpec $voice,
         array $allowedDomains,
+        string $staffAction = '',
     ): array {
         $issues = [];
         $draft = trim($draft);
@@ -122,7 +124,7 @@ class DeterministicValidator
         }
 
         // ── Phase 9: no "I have refunded/cancelled/updated..." without that action proposed (docs/agent-actions.md) ──
-        array_push($issues, ...ActionClaims::unbacked($draft, $ledger));
+        array_push($issues, ...ActionClaims::unbacked($draft, $ledger, $staffAction));
         // ── end Phase 9 ──
 
         return $this->unique($issues);

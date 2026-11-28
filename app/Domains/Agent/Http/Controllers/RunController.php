@@ -106,6 +106,8 @@ class RunController extends Controller
             'handover_reason' => $run->handover_reason,
             'handover_label' => $run->handover_reason !== null ? HandoverReasons::label($run->handover_reason) : null,
             'draft' => $run->draft,
+            // Reply options when the reply depends on a staff decision: [{label, reply, staff_action, when}]; draft = options[0].reply.
+            'options' => array_values((array) ($run->options ?? [])),
             'internal_note' => $run->internal_note,
             'ai_suggestion_id' => $run->ai_suggestion_id,
             'customer_thread_id' => $run->customer_thread_id,

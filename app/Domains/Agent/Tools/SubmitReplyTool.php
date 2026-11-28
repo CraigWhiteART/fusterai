@@ -7,7 +7,7 @@ use Illuminate\Contracts\JsonSchema\JsonSchema;
 
 /**
  * The writer's final output. Its arguments are the structured result (reply,
- * claims with sources, rules used, handover reason, internal note); taking it
+ * reply options, claims with sources, rules used, handover reason, internal note); taking it
  * through a tool keeps the tool loop and structured output in one call.
  */
 class SubmitReplyTool extends WriterTool
@@ -19,7 +19,7 @@ class SubmitReplyTool extends WriterTool
 
     public function description(): string
     {
-        return 'Submit your final answer: the reply, every factual claim with the ids that support it, and the playbook rule ids used. Call exactly once, last.';
+        return 'Submit your final answer: the reply (or the reply options when it depends on a decision), every factual claim with the ids that support it, and the playbook rule ids used. Call exactly once, last.';
     }
 
     public function schema(JsonSchema $schema): array

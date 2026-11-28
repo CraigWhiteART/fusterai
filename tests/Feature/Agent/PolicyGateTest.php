@@ -63,6 +63,16 @@ test('another open conversation waiting on staff never hands over; it only block
         ->and(PolicyGate::autoSendBlockers(agentTGate([...$context, 'related_open_conversations' => false])))->not->toContain('related_open_conversations');
 });
 
+test('reply options never hand over; they only block auto-send, and a missing key blocks', function () {
+    $draft = PolicyGate::decide(agentTGate(['has_options' => true]));
+    expect($draft['decision'])->toBe('draft')->and($draft['reason'])->toBeNull();
+
+    $context = ['auto_send' => ['context_error' => false]];
+    expect(PolicyGate::autoSendBlockers(agentTGate([...$context, 'has_options' => true])))->toContain('choose_option')
+        ->and(PolicyGate::autoSendBlockers(agentTGate($context)))->toContain('choose_option')
+        ->and(PolicyGate::autoSendBlockers(agentTGate([...$context, 'has_options' => false])))->not->toContain('choose_option');
+});
+
 test('rollout buckets are stable and spread over 0-99', function () {
     $buckets = collect(range(1, 500))->map(fn ($id) => PolicyGate::rolloutBucket($id));
 

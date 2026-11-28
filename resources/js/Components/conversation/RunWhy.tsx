@@ -178,6 +178,7 @@ function ValidatorLine({ run }: { run: AgentRunPayload }) {
     const v = run.validator;
     if (!v) return null;
     const issues = validatorIssues(run);
+    const dropped = Array.isArray(v.dropped_options) ? v.dropped_options : [];
 
     if (v.passed === null && !v.error) return null;
 
@@ -201,8 +202,14 @@ function ValidatorLine({ run }: { run: AgentRunPayload }) {
                     ))}
                 </ul>
             )}
-            {v.passed && issues.length > 0 && v.rewrites > 0 && (
+            {v.passed && issues.length > 0 && v.rewrites > 0 && dropped.length === 0 && (
                 <p className="text-[11px] text-muted-foreground">These were fixed by the rewrite.</p>
+            )}
+            {dropped.length > 0 && (
+                <p className="text-[11px] text-muted-foreground">
+                    {dropped.length === 1 ? 'One option' : `${dropped.length} options`} failed the checks and{' '}
+                    {dropped.length === 1 ? 'was' : 'were'} left out: {dropped.map((d) => d.label).join(', ')}.
+                </p>
             )}
         </Section>
     );

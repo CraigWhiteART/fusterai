@@ -88,11 +88,11 @@ test('missing context or missing keys fail closed', function () {
 
     // Gate inputs outside the context fail closed too: no key = blocked.
     $gate = autoTGate();
-    unset($gate['needs_human'], $gate['related_open_conversations']);
+    unset($gate['needs_human'], $gate['has_options'], $gate['related_open_conversations']);
     $result = PolicyGate::decide($gate);
 
     expect($result['decision'])->toBe(PolicyGate::DRAFT)
-        ->and($result['auto_send_blockers'])->toBe(['needs_human', 'related_open_conversations']);
+        ->and($result['auto_send_blockers'])->toBe(['needs_human', 'choose_option', 'related_open_conversations']);
 });
 
 test('an exception inside the auto-send checks means draft', function () {

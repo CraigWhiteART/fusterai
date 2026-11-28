@@ -152,6 +152,11 @@ class AutoSendGuard
         if ($run === null || $run->decision !== PolicyGate::AUTO_SEND || (int) $run->conversation_id !== $conversation->id) {
             return 'run_missing';
         }
+        // Reply options wait for a person's choice; the gate never auto-sends
+        // them, and this refuses if one ever got here anyway.
+        if (! empty($run->options)) {
+            return 'choose_option';
+        }
 
         $playbook = $run->playbook_id !== null ? Playbook::find($run->playbook_id) : null;
         if ($playbook === null || $playbook->mode !== Playbook::MODE_AUTO || $playbook->archived_at !== null || $playbook->always_human) {

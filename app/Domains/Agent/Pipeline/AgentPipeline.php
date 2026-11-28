@@ -36,8 +36,10 @@ use Throwable;
  *   2. transcript     full history, chronological, within a token budget
  *   3. triage         `triage` role, structured: language, sentiment, risk, playbook, category
  *   4. evidence       Shopify order + carrier tracking into an id'd ledger
- *   5. writer         `writer` role, bounded tool loop ending in submit_reply
- *   6. validation     deterministic checks, then `validator` role; fail closed; one rewrite
+ *   5. writer         `writer` role, bounded tool loop ending in submit_reply:
+ *                     one reply, or 2-4 reply options when it depends on a staff decision
+ *   6. validation     deterministic checks, then `validator` role (one call for all
+ *                     options); fail closed; one rewrite; options that still fail are dropped
  *   7. policy gate    pure code: draft | auto_send | handover (PolicyGate)
  *   8. persist        agent_runs (+ conversation effects for live runs only)
  *
@@ -48,8 +50,15 @@ use Throwable;
  */
 class AgentPipeline
 {
-    /** Wording of a holding reply: someone still has to look into it. */
+    /**
+     * Wording of a holding reply: someone still has to look into it. The
+     * writer is told never to write one (it gives reply options instead);
+     * this is the backstop that keeps one from ever being sent unattended.
+     */
     private const HOLDING_REPLY = '/\b(teammate|colleague|the team|our team|one of us|get back to you|look(?:ing)? into (?:this|it|that|what)|be in touch|follow up with you|(?:i|we)(?:\'|’| wi)ll (?:check|confirm|find out))\b/iu';
+
+    /** The writer is asked for 2 to 4 reply options; more are cut off. */
+    private const MAX_OPTIONS = 4;
 
     private const STALE_RUNNING_SECONDS = 360;
 
@@ -287,6 +296,7 @@ class AgentPipeline
 
         $state = [
             'draft' => null,
+            'options' => [],
             'claims' => [],
             'rules_used' => [],
             'writer_handover' => null,
@@ -323,6 +333,8 @@ class AgentPipeline
             'playbook_version_id' => $playbook?->versionId,
             'evidence' => [...$ledger->toArray(), 'knowledge' => array_values($state['knowledge'])],
             'draft' => $handover ? null : $state['draft'],
+            // Reply options (staff pick one); `draft` is always the first one's reply.
+            'options' => $handover || $state['options'] === [] ? null : $state['options'],
             'internal_note' => $handover
                 ? $this->internalNote((string) $gate['reason'], $triage, $playbook, $ledger, $state)
                 : $state['writer_note'],
@@ -513,16 +525,38 @@ class AgentPipeline
             return $state;
         }
 
-        // 6. Validation, fail closed, at most one rewrite.
+        // 6. Validation, fail closed, at most one rewrite. A single reply is
+        // one candidate; reply options are one candidate each, and all of
+        // them go to the LLM validator in a single call.
         $allowed = $this->allowedDomains($input->workspaceId);
         for ($attempt = 0; ; $attempt++) {
-            $issues = $this->deterministic->check((string) $state['draft'], $state['claims'], $ledger, $session->knowledge, $instructions->voice, $allowed);
-            $state['validator']['deterministic'][] = $issues;
-            $llm = null;
+            /** @var list<array{label: string, reply: string, staff_action: string, when: string}> $options */
+            $options = $state['options'];
+            $candidates = $options !== []
+                ? $options
+                : [['label' => '', 'reply' => (string) $state['draft'], 'staff_action' => '', 'when' => '']];
 
-            if ($issues === []) {
+            /** @var array<int, list<string>> $failed candidate index => problems */
+            $failed = [];
+            $round = [];
+            foreach ($candidates as $i => $candidate) {
+                $issues = $this->deterministic->check($candidate['reply'], $state['claims'], $ledger, $session->knowledge, $instructions->voice, $allowed, $candidate['staff_action']);
+                foreach ($issues as $issue) {
+                    $round[] = $options !== [] ? [...$issue, 'option' => $i + 1] : $issue;
+                    $failed[$i][] = $issue['problem'];
+                }
+            }
+            $state['validator']['deterministic'][] = $round;
+
+            // Only candidates that passed the code checks cost a model call.
+            $checkable = array_diff_key($candidates, $failed);
+            if ($checkable !== []) {
                 try {
-                    $llm = $this->llmValidate($input, $instructions, $playbook, $untrusted, $ledger, $session, $state, $meter, $trace);
+                    $numbered = [];
+                    foreach ($options !== [] ? $checkable : [] as $i => $option) {
+                        $numbered[$i + 1] = $option;
+                    }
+                    $llm = $this->llmValidate($input, $instructions, $playbook, $untrusted, $ledger, $session, $state, $numbered, $meter, $trace);
                     $state['validator']['llm'] = $llm;
                 } catch (Throwable $e) {
                     Log::warning('Agent validator failed', ['workspace_id' => $input->workspaceId, 'error' => $e->getMessage()]);
@@ -533,20 +567,52 @@ class AgentPipeline
                     return $state;
                 }
 
-                if ($llm['verdict'] === 'pass') {
-                    $state['validator_passed'] = true;
-
-                    return $state;
+                foreach ($llm['issues'] as $issue) {
+                    // An issue that names no (checked) option counts against every one: fail closed.
+                    $index = $issue['option'] !== null ? $issue['option'] - 1 : null;
+                    $targets = $index !== null && isset($checkable[$index]) ? [$index] : array_keys($checkable);
+                    foreach ($targets as $i) {
+                        $failed[$i][] = '"'.$issue['quote'].'": '.$issue['problem'];
+                    }
+                }
+                if ($llm['verdict'] !== 'pass' && $llm['issues'] === []) {
+                    foreach (array_keys($checkable) as $i) {
+                        $failed[$i][] = 'The checker failed this draft without saying why.';
+                    }
                 }
             }
 
+            if ($failed === []) {
+                $state['validator_passed'] = true;
+
+                return $state;
+            }
+
             $state['validator_passed'] = false;
-            $problems = $issues !== []
-                ? array_map(fn ($i) => $i['problem'], $issues)
-                : array_map(fn ($i) => '"'.$i['quote'].'": '.$i['problem'], $llm['issues'] ?? []);
 
             if ($attempt === 1 || (microtime(true) - $started) > self::REWRITE_DEADLINE_SECONDS) {
+                // No (more) rewrites. Options that failed are dropped; the ones
+                // that passed every check stay, even when only one is left.
+                $kept = $options !== [] ? array_values(array_diff_key($options, $failed)) : [];
+                if ($kept !== []) {
+                    $state['validator']['dropped_options'] = array_values(array_map(fn (int $i) => [
+                        'label' => $options[$i]['label'],
+                        'reply' => $options[$i]['reply'],
+                        'problems' => array_values(array_unique($failed[$i])),
+                    ], array_keys($failed)));
+                    $state['options'] = $kept;
+                    $state['draft'] = $kept[0]['reply'];
+                    $state['validator_passed'] = true;
+                }
+
                 return $state;
+            }
+
+            $problems = [];
+            foreach ($failed as $i => $list) {
+                foreach (array_unique($list) as $problem) {
+                    $problems[] = $options !== [] ? 'Option '.($i + 1).' ('.$options[$i]['label'].'): '.$problem : $problem;
+                }
             }
 
             // One rewrite: structured, no tools, with the problems listed as data.
@@ -657,6 +723,7 @@ class AgentPipeline
             $state['writer_handover'] = (string) $out['handover']['reason'];
             $state['writer_note'] = (string) $out['handover']['detail'];
             $state['draft'] = null;
+            $state['options'] = [];
 
             return $state;
         }
@@ -676,14 +743,20 @@ class AgentPipeline
                 $state['writer_note'] = mb_substr(trim(trim($reason).' '.(string) ($state['writer_note'] ?? '')), 0, 2000);
             }
             $state['draft'] = null;
+            $state['options'] = [];
 
             return $state;
         }
 
-        $state['draft'] = trim((string) ($sub['reply'] ?? ''));
-        // A reply that says someone will look into it needs a person even when
-        // the writer forgot the flag: it must never be sent unattended.
+        // Reply options: the draft is the first option's reply, whatever the
+        // model put in `reply` (it is told to repeat it; that is not trusted).
+        $state['options'] = $this->normaliseOptions($sub['options'] ?? null);
+        $state['draft'] = $state['options'] !== [] ? $state['options'][0]['reply'] : trim((string) ($sub['reply'] ?? ''));
+        // Options always wait for a person's choice. So does a reply that says
+        // someone will look into it, even when the writer forgot the flag: it
+        // must never be sent unattended.
         $state['needs_human'] = (bool) ($sub['needs_human'] ?? false)
+            || $state['options'] !== []
             || preg_match(self::HOLDING_REPLY, (string) $state['draft']) === 1;
         $state['claims'] = array_values(array_map(fn ($claim) => [
             'text' => (string) ($claim['text'] ?? ''),
@@ -697,14 +770,47 @@ class AgentPipeline
     }
 
     /**
-     * @param  array<string, mixed>  $state
-     * @param  array<string, mixed>  $trace
-     * @return array{verdict: string, issues: list<array{quote: string, problem: string}>}
+     * The writer's reply options as a clean list of at most MAX_OPTIONS
+     * {label, reply, staff_action, when}; entries without a reply are dropped.
+     *
+     * @return list<array{label: string, reply: string, staff_action: string, when: string}>
      */
-    private function llmValidate(PipelineInput $input, InstructionSet $instructions, PlaybookSpec $playbook, UntrustedData $untrusted, EvidenceLedger $ledger, WriterSession $session, array $state, UsageMeter $meter, array &$trace): array
+    private function normaliseOptions(mixed $raw): array
+    {
+        $options = [];
+        foreach (is_array($raw) ? $raw : [] as $option) {
+            $reply = is_array($option) ? trim((string) ($option['reply'] ?? '')) : '';
+            if ($reply === '' || in_array($reply, array_column($options, 'reply'), true)) {
+                continue;
+            }
+            $label = mb_substr(trim((string) ($option['label'] ?? '')), 0, 80);
+            $options[] = [
+                'label' => $label !== '' ? $label : 'Option '.(count($options) + 1),
+                'reply' => $reply,
+                'staff_action' => mb_substr(trim((string) ($option['staff_action'] ?? '')), 0, 500),
+                'when' => mb_substr(trim((string) ($option['when'] ?? '')), 0, 300),
+            ];
+            if (count($options) === self::MAX_OPTIONS) {
+                break;
+            }
+        }
+
+        return $options;
+    }
+
+    /**
+     * One validator call: the single draft, or every given option at once
+     * (`$options`, keyed by option number).
+     *
+     * @param  array<string, mixed>  $state
+     * @param  array<int, array{label: string, reply: string, staff_action: string, when: string}>  $options
+     * @param  array<string, mixed>  $trace
+     * @return array{verdict: string, issues: list<array{option: int|null, quote: string, problem: string}>}
+     */
+    private function llmValidate(PipelineInput $input, InstructionSet $instructions, PlaybookSpec $playbook, UntrustedData $untrusted, EvidenceLedger $ledger, WriterSession $session, array $state, array $options, UsageMeter $meter, array &$trace): array
     {
         $system = $this->prompts->validatorSystem($instructions, $playbook);
-        $user = $this->prompts->validatorUser($input, $untrusted, (string) $state['draft'], $state['claims'], $ledger, array_values($session->knowledge));
+        $user = $this->prompts->validatorUser($input, $untrusted, (string) $state['draft'], $state['claims'], $ledger, array_values($session->knowledge), $options);
 
         $response = $this->ai->withWorkspaceCredentials(
             $input->workspaceId,
@@ -720,6 +826,7 @@ class AgentPipeline
 
         $verdict = ($data['verdict'] ?? null) === 'pass' ? 'pass' : 'fail';
         $issues = array_values(array_map(fn ($i) => [
+            'option' => is_numeric($i['option'] ?? null) ? (int) $i['option'] : null,
             'quote' => mb_substr((string) ($i['quote'] ?? ''), 0, 500),
             'problem' => mb_substr((string) ($i['problem'] ?? ''), 0, 500),
         ], array_filter((array) ($data['issues'] ?? []), 'is_array')));
@@ -771,6 +878,8 @@ class AgentPipeline
             'risk_flags' => $flags,
             'writer_handover' => $state['writer_handover'],
             'needs_human' => (bool) ($state['needs_human'] ?? false),
+            // Reply options: a person has to pick one (blocks auto-send only).
+            'has_options' => ($state['options'] ?? []) !== [],
             // The customer has another open conversation waiting on staff:
             // a person should look at them together (blocks auto-send only).
             'related_open_conversations' => $input->hasRelatedWaitingOnStaff(),
