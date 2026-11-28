@@ -35,7 +35,7 @@ interface Props {
 const LIST_PROPS = ['conversations', 'counts', 'categories'];
 
 const headerIconButton =
-    'h-8 w-8 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors';
+    'h-7 w-7 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors';
 
 export default function ConversationsIndex({
     conversations,
@@ -205,76 +205,39 @@ export default function ConversationsIndex({
                             mobileShowDetail ? 'hidden md:flex' : 'flex',
                         )}
                     >
-                        {/* Header */}
-                        <div className="flex items-center justify-between px-4 pt-4 pb-3 shrink-0">
-                            <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                                {activeView ? (
-                                    <div className="flex items-center gap-2 min-w-0">
-                                        <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: activeView.color }} />
-                                        <h1 className="font-semibold text-lg tracking-tight truncate">{activeView.name}</h1>
-                                    </div>
-                                ) : (
-                                    <h1 className="font-semibold text-lg tracking-tight">Inbox</h1>
-                                )}
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                                {activeView ? (
-                                    <>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setEditingView(activeView as unknown as CustomView);
-                                                setSaveAsFilters(undefined);
-                                                setShowViewBuilder(true);
-                                            }}
-                                            title="Edit view"
-                                            className={headerIconButton}
-                                        >
-                                            <PencilIcon className="h-3.5 w-3.5" />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                if (confirm(`Delete view "${activeView.name}"?`)) {
-                                                    router.delete(`/views/${activeView.id}`, {
-                                                        onSuccess: () => router.visit('/conversations'),
-                                                    });
-                                                }
-                                            }}
-                                            title="Delete view"
-                                            className="h-8 w-8 flex items-center justify-center rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                                        >
-                                            <Trash2Icon className="h-3.5 w-3.5" />
-                                        </button>
-                                    </>
-                                ) : (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setEditingView(null);
-                                            setSaveAsFilters(filters);
-                                            setShowViewBuilder(true);
-                                        }}
-                                        title="Save current filters as a view"
-                                        className={headerIconButton}
-                                    >
-                                        <BookmarkIcon className="h-3.5 w-3.5" />
-                                    </button>
-                                )}
+                        {/* A saved view: its name, with edit and delete. The plain inbox needs no title row. */}
+                        {activeView && (
+                            <div className="flex items-center gap-2 px-3 pt-2 shrink-0">
+                                <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: activeView.color }} />
+                                <h1 className="flex-1 min-w-0 truncate text-sm font-semibold">{activeView.name}</h1>
                                 <button
                                     type="button"
-                                    onClick={() => setShowShortcuts(true)}
-                                    title="Keyboard shortcuts (?)"
+                                    onClick={() => {
+                                        setEditingView(activeView as unknown as CustomView);
+                                        setSaveAsFilters(undefined);
+                                        setShowViewBuilder(true);
+                                    }}
+                                    title="Edit view"
                                     className={headerIconButton}
                                 >
-                                    <KeyboardIcon className="h-3.5 w-3.5" />
+                                    <PencilIcon className="h-3.5 w-3.5" />
                                 </button>
-                                <Button size="sm" className="h-8 gap-1.5 text-xs rounded-lg px-2.5" onClick={() => setShowNewConv(true)}>
-                                    <PlusIcon className="h-3.5 w-3.5" />
-                                    New
-                                </Button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        if (confirm(`Delete view "${activeView.name}"?`)) {
+                                            router.delete(`/views/${activeView.id}`, {
+                                                onSuccess: () => router.visit('/conversations'),
+                                            });
+                                        }
+                                    }}
+                                    title="Delete view"
+                                    className="h-7 w-7 flex items-center justify-center rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                                >
+                                    <Trash2Icon className="h-3.5 w-3.5" />
+                                </button>
                             </div>
-                        </div>
+                        )}
 
                         <InboxFilters
                             filters={filters}
@@ -284,6 +247,41 @@ export default function ConversationsIndex({
                             mailboxes={mailboxes}
                             tags={tags}
                             go={go}
+                            actions={
+                                <>
+                                    {!activeView && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setEditingView(null);
+                                                setSaveAsFilters(filters);
+                                                setShowViewBuilder(true);
+                                            }}
+                                            title="Save current filters as a view"
+                                            className={headerIconButton}
+                                        >
+                                            <BookmarkIcon className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowShortcuts(true)}
+                                        title="Keyboard shortcuts (?)"
+                                        className={headerIconButton}
+                                    >
+                                        <KeyboardIcon className="h-3.5 w-3.5" />
+                                    </button>
+                                    <Button
+                                        size="sm"
+                                        className="h-7 w-7 p-0 rounded-md"
+                                        onClick={() => setShowNewConv(true)}
+                                        title="New conversation"
+                                        aria-label="New conversation"
+                                    >
+                                        <PlusIcon className="h-4 w-4" />
+                                    </Button>
+                                </>
+                            }
                             leading={
                                 conversations.data.length > 0 && (
                                     <Checkbox

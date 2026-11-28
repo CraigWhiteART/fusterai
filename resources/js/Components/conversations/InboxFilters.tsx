@@ -37,10 +37,12 @@ interface Props {
     go: (params: Record<string, string | undefined>) => void;
     /** Rendered at the start of the filters row (the select-all checkbox). */
     leading?: ReactNode;
+    /** Rendered at the end of the status tabs row (save view, shortcuts, new conversation). */
+    actions?: ReactNode;
 }
 
 /** Status tabs, assignment / mailbox / date filters, category chips and the active tag chip above the inbox list. */
-export default function InboxFilters({ filters, counts, categories, isAgent, mailboxes, tags, go, leading }: Props) {
+export default function InboxFilters({ filters, counts, categories, isAgent, mailboxes, tags, go, leading, actions }: Props) {
     const categoryTotal = categories.reduce((sum, category) => sum + category.count, 0);
     const draftReady = filters.draft_ready === '1' || filters.draft_ready === 'true';
     const hasDate = !!(filters.date_from || filters.date_to);
@@ -58,31 +60,33 @@ export default function InboxFilters({ filters, counts, categories, isAgent, mai
 
     return (
         <>
-            {/* Status tabs — pill style */}
-            <div className="flex items-center gap-1 px-3 pb-3 border-b border-border shrink-0">
+            {/* Status tabs (underlined, as Gmail's) with the list actions on the right */}
+            <div className="flex items-stretch gap-0.5 pl-1.5 pr-2 border-b border-border shrink-0">
                 {statusTabs.map(({ key, label, count }) => (
                     <button
                         key={key}
                         onClick={() => go({ status: key, page: undefined })}
                         className={cn(
-                            'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                            'px-2 pt-2.5 pb-2 border-b-2 -mb-px text-xs font-semibold whitespace-nowrap transition-colors',
                             activeStatus === key
-                                ? 'bg-primary text-primary-foreground'
-                                : 'text-muted-foreground hover:text-foreground hover:bg-muted/60',
+                                ? 'border-primary text-primary'
+                                : 'border-transparent text-muted-foreground hover:text-foreground',
                         )}
                     >
                         {label}
                         {count !== undefined && count > 0 && (
-                            <span className={cn('ml-1.5 text-[10px] tabular-nums', activeStatus === key ? 'opacity-75' : 'opacity-55')}>
+                            <span className={cn('ml-1 text-[10px] tabular-nums', activeStatus === key ? 'opacity-75' : 'opacity-55')}>
                                 {count}
                             </span>
                         )}
                     </button>
                 ))}
+                <span className="flex-1" />
+                <div className="flex items-center gap-0.5 shrink-0">{actions}</div>
             </div>
 
             {/* Filters row */}
-            <div className="px-3 py-2 border-b border-border shrink-0 flex items-center gap-2">
+            <div className="px-3 py-1.5 shrink-0 flex items-center gap-2">
                 {leading}
                 {/* Assignment segmented control */}
                 <div className="flex items-center bg-muted/60 rounded-lg p-0.5 gap-0.5">
@@ -97,7 +101,7 @@ export default function InboxFilters({ filters, counts, categories, isAgent, mai
                                 key={value}
                                 onClick={() => go({ assigned: value === 'all' ? undefined : value, page: undefined })}
                                 className={cn(
-                                    'rounded-md px-2.5 py-1 text-[11px] font-medium transition-all whitespace-nowrap',
+                                    'rounded-md px-2 py-0.5 text-[11px] font-medium transition-all whitespace-nowrap',
                                     current === value
                                         ? 'bg-background text-foreground shadow-sm'
                                         : 'text-muted-foreground hover:text-foreground',
@@ -120,7 +124,7 @@ export default function InboxFilters({ filters, counts, categories, isAgent, mai
                                 <DropdownMenuTrigger asChild>
                                     <button
                                         className={cn(
-                                            'flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all border',
+                                            'flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium transition-all border',
                                             activeMb
                                                 ? 'border-primary/30 bg-primary/5 text-primary'
                                                 : 'border-border bg-background text-muted-foreground hover:text-foreground',
@@ -165,13 +169,32 @@ export default function InboxFilters({ filters, counts, categories, isAgent, mai
                 </button>
             </div>
 
-            {/* Category chips (set by the AI agent) and the "Draft ready" toggle */}
-            <div className="px-3 py-2 border-b border-border shrink-0 flex flex-wrap items-center gap-1">
+            {/* "Draft ready" and the category chips (set by the AI agent), on one line that scrolls sideways */}
+            <div
+                className="px-3 pb-2 border-b border-border shrink-0 flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                onWheel={(e) => {
+                    // A mouse wheel scrolls the chips sideways.
+                    if (e.deltaY !== 0 && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) {
+                        e.currentTarget.scrollLeft += e.deltaY;
+                    }
+                }}
+            >
+                <button
+                    type="button"
+                    onClick={() => go({ draft_ready: draftReady ? undefined : '1', page: undefined })}
+                    aria-pressed={draftReady}
+                    title="Only conversations where the AI agent has a reply ready for you to check and send"
+                    className={cn(chip, 'shrink-0', draftReady ? 'border-info/30 bg-info/10 text-info' : chipOff)}
+                >
+                    <SparklesIcon className="h-2.5 w-2.5" />
+                    Draft ready
+                </button>
+                <span className="mx-0.5 h-4 w-px shrink-0 bg-border" aria-hidden />
                 <button
                     type="button"
                     onClick={() => go({ category: undefined, page: undefined })}
                     aria-pressed={!filters.category}
-                    className={cn(chip, !filters.category ? chipOn : chipOff)}
+                    className={cn(chip, 'shrink-0', !filters.category ? chipOn : chipOff)}
                 >
                     All
                     <span className="tabular-nums opacity-60">{categoryTotal}</span>
@@ -184,22 +207,12 @@ export default function InboxFilters({ filters, counts, categories, isAgent, mai
                             type="button"
                             onClick={() => go({ category: filters.category === category.key ? undefined : category.key, page: undefined })}
                             aria-pressed={filters.category === category.key}
-                            className={cn(chip, filters.category === category.key ? chipOn : chipOff)}
+                            className={cn(chip, 'shrink-0', filters.category === category.key ? chipOn : chipOff)}
                         >
                             {category.label}
                             <span className="tabular-nums opacity-60">{category.count}</span>
                         </button>
                     ))}
-                <button
-                    type="button"
-                    onClick={() => go({ draft_ready: draftReady ? undefined : '1', page: undefined })}
-                    aria-pressed={draftReady}
-                    title="Only conversations where the AI agent has a reply ready for you to check and send"
-                    className={cn(chip, 'ml-auto', draftReady ? 'border-info/30 bg-info/10 text-info' : chipOff)}
-                >
-                    <SparklesIcon className="h-2.5 w-2.5" />
-                    Draft ready
-                </button>
             </div>
 
             {/* Date range filter */}
