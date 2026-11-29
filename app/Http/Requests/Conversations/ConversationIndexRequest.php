@@ -30,6 +30,7 @@ class ConversationIndexRequest extends FormRequest
             'starred' => ['nullable', 'boolean'],
             'category' => ['nullable', Rule::in(Categories::keys())],
             'draft_ready' => ['nullable', 'boolean'],
+            'q' => ['nullable', 'string', 'max:200'],
         ];
     }
 }

@@ -18,6 +18,7 @@ export type InboxFilterValues = {
     starred?: string;
     category?: string;
     draft_ready?: string;
+    q?: string;
 };
 
 /** A category the AI agent sorts conversations into, with how many of the current list are in it. */

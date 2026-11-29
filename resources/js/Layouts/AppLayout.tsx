@@ -48,6 +48,8 @@ interface AppLayoutProps {
     fullHeight?: boolean;
     /** Callback to open the ViewBuilderModal in the parent page. */
     onCreateView?: () => void;
+    /** Rendered in the top bar after the breadcrumb (the inbox search box). */
+    headerContent?: React.ReactNode;
 }
 
 interface SidebarMailbox {
@@ -117,7 +119,7 @@ function SubGroup({
     );
 }
 
-export default function AppLayout({ children, fullHeight, onCreateView }: AppLayoutProps) {
+export default function AppLayout({ children, fullHeight, onCreateView, headerContent }: AppLayoutProps) {
     const {
         auth,
         flash,
@@ -768,6 +770,8 @@ export default function AppLayout({ children, fullHeight, onCreateView }: AppLay
                                     )}
                                 </nav>
                             )}
+
+                            {headerContent && <div className="flex min-w-0 flex-1 justify-center">{headerContent}</div>}
 
                             <div className="ml-auto flex items-center gap-2">
                                 <button

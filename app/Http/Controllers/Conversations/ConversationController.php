@@ -34,6 +34,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -134,6 +135,11 @@ class ConversationController extends Controller
             $query->whereDate('created_at', '<=', $dateTo);
         }
 
+        // The search box: subject, customer name or email, or the text of a message or note.
+        if (($search = trim((string) $request->get('q'))) !== '') {
+            $this->applySearch($query, $search);
+        }
+
         // "Draft ready": the same rule as the row badge (InboxMarkers).
         if ($request->boolean('draft_ready')) {
             InboxMarkers::whereDraftReady($query);
@@ -208,7 +214,7 @@ class ConversationController extends Controller
             'categories' => $categories,
             'agents' => $agents,
             'selected' => $selected,
-            'filters' => $request->only(['status', 'mailbox', 'assigned', 'tag', 'priority', 'conversation', 'date_from', 'date_to', 'view', 'starred', 'category', 'draft_ready']),
+            'filters' => $request->only(['status', 'mailbox', 'assigned', 'tag', 'priority', 'conversation', 'date_from', 'date_to', 'view', 'starred', 'category', 'draft_ready', 'q']),
             'activeView' => $activeView ? [
                 'id' => $activeView->id,
                 'name' => $activeView->name,
@@ -217,6 +223,31 @@ class ConversationController extends Controller
             ] : null,
             ...($selected['extra'] ?? []),
         ]);
+    }
+
+    /**
+     * Narrow the list to conversations matching every word of the search:
+     * each word may be in the subject, the customer's name or email, or the
+     * text of a message or note.
+     *
+     * @param  Builder<Conversation>  $query
+     */
+    private function applySearch(Builder $query, string $search): void
+    {
+        $op = DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+        $words = array_slice(preg_split('/\s+/', $search, -1, PREG_SPLIT_NO_EMPTY) ?: [], 0, 8);
+
+        foreach ($words as $word) {
+            $like = '%'.addcslashes($word, '%_\\').'%';
+            $query->where(fn (Builder $q) => $q
+                ->where('subject', $op, $like)
+                ->orWhereHas('customer', fn ($cq) => $cq->where('name', $op, $like)->orWhere('email', $op, $like))
+                ->orWhereHas('threads', fn ($tq) => $tq
+                    ->whereIn('type', ['message', 'note'])
+                    ->where(fn ($bq) => $bq->where('body_plain', $op, $like)->orWhere(fn ($hq) => $hq->whereNull('body_plain')->where('body', $op, $like)))
+                )
+            );
+        }
     }
 
     /**

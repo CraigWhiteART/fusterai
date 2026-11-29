@@ -7,6 +7,7 @@ import ConversationView from '@/Components/conversation/ConversationView';
 import type { AgentOption, ConversationDetail } from '@/Components/conversation/types';
 import ConversationRow from '@/Components/conversations/ConversationRow';
 import InboxBulkBar from '@/Components/conversations/InboxBulkBar';
+import InboxSearch from '@/Components/conversations/InboxSearch';
 import InboxFilters, { type InboxCategory, type InboxFilterValues } from '@/Components/conversations/InboxFilters';
 import NewConversationModal from '@/Components/conversations/NewConversationModal';
 import ShortcutsModal from '@/Components/conversations/ShortcutsModal';
@@ -185,6 +186,19 @@ export default function ConversationsIndex({
     return (
         <AppLayout
             fullHeight
+            headerContent={
+                <InboxSearch
+                    value={filters.q ?? ''}
+                    onSearch={(q) =>
+                        // preserveState keeps the box focused while the list follows the typing.
+                        router.get(
+                            '/conversations',
+                            { ...filters, q: q || undefined, page: undefined },
+                            { preserveState: true, preserveScroll: true, replace: true },
+                        )
+                    }
+                />
+            }
             onCreateView={() => {
                 setEditingView(null);
                 setSaveAsFilters(undefined);
@@ -311,9 +325,11 @@ export default function ConversationsIndex({
                                     <div className="w-12 h-12 rounded-2xl bg-muted/60 flex items-center justify-center mb-1">
                                         <InboxIcon className="h-5 w-5 text-muted-foreground/60" />
                                     </div>
-                                    <p className="text-sm font-medium text-foreground/60">All clear</p>
+                                    <p className="text-sm font-medium text-foreground/60">{filters.q ? 'No results' : 'All clear'}</p>
                                     <p className="text-xs text-muted-foreground/60 leading-relaxed max-w-[14rem]">
-                                        No {activeStatus} conversations match your current filters.
+                                        {filters.q
+                                            ? `No ${activeStatus} conversations match “${filters.q}”.`
+                                            : `No ${activeStatus} conversations match your current filters.`}
                                     </p>
                                 </div>
                             ) : (
