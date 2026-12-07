@@ -7,6 +7,7 @@ use App\Domains\Commerce\Models\CommerceSetting;
 use App\Domains\Commerce\Models\ShopifySnapshot;
 use App\Domains\Commerce\Models\TrackingSnapshot;
 use App\Domains\Commerce\Services\CommerceFacts;
+use App\Domains\Commerce\Services\OrderLookupService;
 use App\Domains\Commerce\Services\ShopifyLookupService;
 use App\Domains\Commerce\Services\TrackingLookupService;
 
@@ -27,6 +28,7 @@ class EvidenceCollector
         private readonly ShopifyLookupService $shopify,
         private readonly TrackingLookupService $tracking,
         private readonly CommerceFacts $facts,
+        private readonly OrderLookupService $orderLookup,
     ) {}
 
     public function collect(PipelineInput $input): EvidenceLedger
@@ -54,6 +56,7 @@ class EvidenceCollector
             $ledger->setMeta('source', 'live');
             $snapshot = $this->shopify->lookup($conversation);
             $this->applyShopify($ledger, $input, $snapshot->payload ?? [], $snapshot->id);
+            $this->applyOrderLookup($ledger, $snapshot->payload ?? []);
 
             $trackingSnapshot = $ledger->meta('order_withheld') ? null : $this->tracking->lookup($conversation, $snapshot);
             $this->applyTracking($ledger, $input, $trackingSnapshot?->payload, $trackingSnapshot?->id, $trackingSnapshot !== null);
@@ -177,6 +180,33 @@ class EvidenceCollector
         $ledger->addMany('shopify', $this->facts->shopifyFacts($payload));
         $ledger->setUntrustedNotes($this->facts->shopifyNotes($payload));
         $ledger->setMeta('shopify_payload', $payload);
+    }
+
+    /**
+     * The store's own order lookup (dispatch state and estimate). Only for an
+     * order already verified against the sender, and keyed by the order's own
+     * email, so it discloses nothing the Shopify facts would not.
+     *
+     * @param  array<string, mixed>  $payload  The Shopify snapshot payload
+     */
+    private function applyOrderLookup(EvidenceLedger $ledger, array $payload): void
+    {
+        if ($ledger->meta('order_email_match') !== true || ! $this->orderLookup->enabled()) {
+            return;
+        }
+
+        $body = $this->orderLookup->lookup((string) ($payload['order_number'] ?? ''), (string) ($payload['order_email'] ?? ''));
+        if ($body === null) {
+            $ledger->note('The store order lookup returned nothing for this order, so there is no dispatch estimate. Do not give a dispatch date.');
+
+            return;
+        }
+
+        $ledger->addMany('order_lookup', $this->facts->orderLookupFacts($body, config('services.order_lookup.customer_url')));
+        foreach ($this->facts->orderLookupGuidance($body) as $guidance) {
+            $ledger->guide($guidance);
+        }
+        $ledger->setMeta('order_lookup', ['state' => $body['order']['state'] ?? null, 'queue' => $body['queue'] ?? null]);
     }
 
     /** @param  array<string, mixed>|null  $payload */

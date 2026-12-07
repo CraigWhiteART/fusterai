@@ -357,5 +357,5 @@ test('the prompts ask for options instead of holding replies', function () {
         ->toContain('give the number of the option it is in')
         ->not->toContain('is allowed: it is not a factual claim');
 
-    expect(config('agent.prompt_template_version'))->toBe('agent-v7');
+    expect(config('agent.prompt_template_version'))->toBe('agent-v8');
 });

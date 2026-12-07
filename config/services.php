@@ -28,6 +28,14 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // The store's own order lookup (state, estimated dispatch, tracking),
+    // called by the reply agent. `customer_url` is the page where customers
+    // can check their order themselves. Off when `url` is empty.
+    'order_lookup' => [
+        'url' => env('ORDER_LOOKUP_URL'),
+        'customer_url' => env('ORDER_LOOKUP_CUSTOMER_URL'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

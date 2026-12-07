@@ -3,6 +3,7 @@
 namespace App\Domains\Commerce\Services;
 
 use App\Domains\Commerce\Services\Tracking\TrackingStatus;
+use Carbon\CarbonImmutable;
 
 /**
  * Turns stored Shopify / carrier payloads into label-value facts and the
@@ -189,6 +190,125 @@ class CommerceFacts
         }
 
         return $guidance;
+    }
+
+    /**
+     * Facts from the store's order lookup (OrderLookupService): where the
+     * order is in dispatch, the estimated dispatch date and any tracking.
+     *
+     * @param  array<string, mixed>  $body  The lookup's 200 body
+     * @return list<array{key: string, label: string, value: string}>
+     */
+    public function orderLookupFacts(array $body, ?string $customerUrl = null): array
+    {
+        $order = is_array($body['order'] ?? null) ? $body['order'] : [];
+        $queue = is_array($body['queue'] ?? null) ? $body['queue'] : null;
+        $state = (string) ($order['state'] ?? '');
+        $facts = [];
+        $add = function (string $key, string $label, ?string $value) use (&$facts): void {
+            if ($value !== null && trim($value) !== '') {
+                $facts[] = ['key' => 'lookup.'.$key, 'label' => $label, 'value' => trim($value)];
+            }
+        };
+
+        $resume = $this->day($queue['resumeDate'] ?? null);
+        $add('state', 'Where the order is now', match ($state) {
+            'waiting' => $resume !== null ? 'reserved in the dispatch queue, waiting for new stock to arrive' : 'in the packing queue, waiting to be dispatched',
+            'processing' => 'received and being processed; it joins the packing queue shortly',
+            'partial' => 'partly shipped; the rest is waiting to be dispatched',
+            'shipped' => 'shipped, on its way',
+            'delivered' => 'delivered',
+            'cancelled' => 'cancelled or refunded',
+            default => null,
+        });
+        $add('stock_arrives', 'New stock arrives', $resume);
+
+        $from = $this->day($queue['from'] ?? null);
+        $to = $this->day($queue['to'] ?? null);
+        if ($from !== null) {
+            $add('dispatch_estimate', 'Estimated dispatch (an estimate of when it ships, not when it arrives)', $to !== null && $to !== $from ? "{$from} to {$to}" : $from);
+        }
+        $add('notice', 'Current dispatch notice from the store', $this->scalar($body['notice'] ?? null));
+
+        if ($state === 'partial') {
+            foreach (array_values((array) ($order['items'] ?? [])) as $i => $item) {
+                $name = trim(($item['title'] ?? 'item').(filled($item['variant'] ?? null) ? ' / '.$item['variant'] : ''));
+                $add('item.'.$i, 'Item shipped so far', sprintf('%s: %d of %d shipped', $name, (int) ($item['shipped'] ?? 0), (int) ($item['quantity'] ?? 0)));
+            }
+        }
+
+        foreach (array_values((array) ($order['shipments'] ?? [])) as $i => $shipment) {
+            $add("shipment.{$i}.status", 'Shipment status', $this->scalar($shipment['status'] ?? null));
+            $add("shipment.{$i}.shipped_at", 'Shipped on', $this->day($shipment['shippedAt'] ?? null));
+            $add("shipment.{$i}.delivered_at", 'Delivered on', $this->day($shipment['deliveredAt'] ?? null));
+            foreach (array_values((array) ($shipment['tracking'] ?? [])) as $j => $tracking) {
+                $add("shipment.{$i}.tracking.{$j}.company", 'Shipment carrier', $this->scalar($tracking['company'] ?? null));
+                $add("shipment.{$i}.tracking.{$j}.number", 'Shipment tracking number', $this->scalar($tracking['number'] ?? null));
+                $url = $this->scalar($tracking['url'] ?? null);
+                $add("shipment.{$i}.tracking.{$j}.url", 'Shipment tracking link', $url !== null ? self::cleanUrl($url) : null);
+            }
+        }
+
+        $add('status_page_url', 'The customer\'s own order page (offer it as "View your order")', $this->scalar($order['statusPageUrl'] ?? null));
+        if (! in_array($state, ['delivered', 'cancelled'], true)) {
+            $add('track_page_url', 'Page where the customer can check their order any time', $customerUrl);
+        }
+
+        return $facts;
+    }
+
+    /**
+     * How to use the order lookup facts in a reply.
+     *
+     * @param  array<string, mixed>  $body
+     * @return list<string>
+     */
+    public function orderLookupGuidance(array $body): array
+    {
+        $state = (string) (($body['order'] ?? [])['state'] ?? '');
+        $queue = is_array($body['queue'] ?? null) ? $body['queue'] : null;
+        $guidance = [];
+
+        $guidance[] = match ($state) {
+            'waiting' => match (true) {
+                $queue === null => 'The order is waiting to be dispatched and no estimate is available. Say orders ship in the order they were placed and that a tracking email follows as soon as it ships. Give no date.',
+                filled($queue['resumeDate'] ?? null) => 'The order is waiting for a stock delivery. Say when the new stock arrives, that their order is reserved in the queue, and give the estimated dispatch.',
+                default => 'The order is in the packing queue with stock on hand. Give the estimated dispatch and say orders ship oldest first.',
+            },
+            'processing' => 'The order is not in the packing queue yet. Say it joins the queue shortly and that we will email if we need anything. Give no date.',
+            'partial' => 'Part of the order has shipped. Give the tracking link for what shipped, and the estimated dispatch for the rest when there is one.',
+            'shipped' => 'The order has shipped. Give the tracking link and the date it shipped.',
+            'delivered' => 'The lookup shows the order as delivered. Give the delivery date. If the customer says it has not arrived, do not argue: that is a decision for the person sending, so give reply options.',
+            'cancelled' => 'The lookup shows the order as cancelled or refunded. Do not guess why. What to tell the customer is a decision for the person sending, so give reply options.',
+            default => 'Use the order lookup facts for where the order is.',
+        };
+
+        if (in_array($state, ['waiting', 'partial'], true) && $queue !== null) {
+            $guidance[] = 'The estimated dispatch from the order lookup may be stated in a single reply, as an estimate ("estimated to ship", "should go out"). It is when the order ships, not when it arrives: delivery takes extra days depending on the country. Never promise an arrival date, and never promise arrival before Christmas.';
+        }
+        $guidance[] = 'Never mention a queue position, how many orders are ahead, or how many orders the store has. The current dispatch notice may be used as written.';
+        if (in_array($state, ['waiting', 'processing', 'partial'], true)) {
+            $guidance[] = 'Before the sign-off, tell the customer they can check their order any time at the check-your-order page (copy that link exactly from the evidence) and that their tracking number is emailed the moment it ships.';
+        }
+
+        return $guidance;
+    }
+
+    /** "Wed 9 Dec (Wednesday 9 December 2026)" from an ISO date or timestamp; null when unparseable. */
+    private function day(mixed $value): ?string
+    {
+        $value = $this->scalar($value);
+        if ($value === null) {
+            return null;
+        }
+
+        try {
+            $date = CarbonImmutable::parse($value);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return $date->format('D j M').' ('.$date->format('l j F Y').')';
     }
 
     /** Drops marketing parameters (utm_*) from a link before a customer sees it. */

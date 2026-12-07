@@ -28,7 +28,8 @@ class ExampleSearch
         if ($exclude !== []) {
             $builder->whereNotIn('id', $exclude);
         }
-        if ($playbookSlug !== null && (clone $builder)->where('playbook_slug', $playbookSlug)->exists()) {
+        $forPlaybook = $playbookSlug !== null && (clone $builder)->where('playbook_slug', $playbookSlug)->exists();
+        if ($forPlaybook) {
             $builder->where('playbook_slug', $playbookSlug);
         }
 
@@ -36,7 +37,7 @@ class ExampleSearch
             ? $this->embeddings->embedQuery($workspaceId, $query)
             : null;
 
-        return $this->retriever->search(
+        $hits = $this->retriever->search(
             $builder,
             ['customer_message', 'reply'],
             $query,
@@ -46,7 +47,17 @@ class ExampleSearch
             ['id', 'customer_message', 'reply'],
             'embedding',
             'tsv',
-        )->map(fn (AgentExample $example) => [
+        );
+
+        // Examples are there for tone: when the wording of this email matches
+        // too few, fill up with the playbook's most recent ones.
+        if ($forPlaybook && $hits->count() < $limit) {
+            $hits = $hits->concat(
+                (clone $builder)->whereNotIn('id', $hits->pluck('id')->all())->latest('id')->limit($limit - $hits->count())->get(['id', 'customer_message', 'reply'])
+            );
+        }
+
+        return $hits->map(fn (AgentExample $example) => [
             'id' => 'X'.$example->id,
             'customer_message' => mb_substr($example->customer_message, 0, 1500),
             'reply' => mb_substr($example->reply, 0, 1500),
